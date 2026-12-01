@@ -82,7 +82,8 @@ Keywords:
     w: 0.5, theta: 0.8, tau: 0.1, step: 0.5, removeStopwords: true, stem: true,
     passPct: 50, bandPct: 10, segMode: 'strict',
     engine: 'tesseract', ocrSpaceEngine: '2',
-    method: 'ai', readable: true,
+    method: 'formula3', readable: true,
+    w1: 0.3, w2: 0.3, w3: 0.4, capInaccurate: true,
     subs: G.DEFAULT_SUBSTITUTIONS,
     pp: Object.assign({}, P.DEFAULTS)
   };
@@ -103,7 +104,9 @@ Keywords:
   state.cerPairs = state.cerPairs || [];
   if (!serverAI && state.settings.engine === 'server') state.settings.engine = 'tesseract';
   if (SRV.enabled && state.settings.engine === 'claude') state.settings.engine = serverAI ? 'server' : 'tesseract';
-  const useAIMarking = () => serverAI && state.settings.method === 'ai';
+  // The three-part formula became the default marking method; move earlier sessions over once.
+  if (!state.settings.formula3Adopted) { if (state.settings.method === 'ai') state.settings.method = 'formula3'; state.settings.formula3Adopted = true; }
+  const useAIMarking = () => serverAI && (state.settings.method === 'ai' || state.settings.method === 'formula3');
 
   let apiKey = ST.getPref('ocrspaceKey', '') || '';
   let claudeKey = ST.getPref('claudeKey', '') || '';
@@ -220,7 +223,61 @@ Keywords:
     rescoreAll();
   }
 
+  // ------------------------------------------------------------ rubric suggestions
+
+  const KIND_LABEL = { add_keyword_group: 'Add an expected point', add_alternatives: 'Add alternative wordings', set_max_mark: 'Change the marks', revise_model_answer: 'Improve the model answer', general: 'Advice' };
+
+  function acceptSuggestion(sg) {
+    const current = G.parseRubric(state.rubricText);
+    const res = G.applySuggestion(current, sg);
+    if (!res.applied) {
+      sg.status = sg.kind === 'general' ? 'noted' : 'failed';
+      sg.note = res.message;
+    } else {
+      const header = (state.rubricText.match(/^(#[^\n]*\n)+/) || [''])[0].trim();
+      state.rubricText = G.serializeRubric(res.rubric, header || null);
+      $('rubricText').value = state.rubricText;
+      sg.status = 'accepted';
+      applyRubric();
+    }
+    save();
+  }
+
+  function renderSuggestions() {
+    const box = $('rubricSuggestions');
+    const list = state.rubricSuggestions || [];
+    box.classList.toggle('hidden', !list.length);
+    if (!list.length) return;
+    box.innerHTML = '';
+    const pending = list.filter(s => s.status === 'pending');
+    box.append(el('div', { class: 'row spread' },
+      el('h3', { style: 'margin:0', text: 'Suggestions from Adelani Super Intelligent Agents' }),
+      el('div', { class: 'row' },
+        pending.length ? el('button', { class: 'btn small primary', type: 'button', onclick: () => { pending.forEach(acceptSuggestion); renderRubric(); toast('Accepted ' + pending.length + ' suggestion(s). Check the rubric.'); } }, 'Accept all (' + pending.length + ')') : null,
+        el('button', { class: 'btn small', type: 'button', onclick: () => { state.rubricSuggestions = []; save(); renderRubric(); } }, 'Dismiss'))));
+    box.append(el('p', { class: 'small muted', text: 'Proposed improvements to the rubric read from the marking guide. Accept the ones you agree with; the rubric updates straight away.' }));
+    list.forEach(sg => {
+      const detail = sg.kind === 'add_keyword_group' || sg.kind === 'add_alternatives'
+        ? el('div', null, sg.kind === 'add_alternatives' ? el('span', { class: 'small muted', text: 'Keyword group ' + sg.group_number + ' + ' }) : null, (sg.keywords || []).map(k => el('span', { class: 'chip hit', text: k })))
+        : sg.kind === 'set_max_mark' ? el('div', { class: 'small', text: 'New maximum: ' + fmtMark(sg.max_mark) + ' marks' })
+          : sg.kind === 'revise_model_answer' ? el('details', null, el('summary', { text: 'Proposed model answer' }), el('div', { class: 'highlight', text: sg.model_answer })) : null;
+      const status = { accepted: ['green', 'Accepted'], rejected: ['grey', 'Rejected'], noted: ['blue', 'Noted'], failed: ['red', 'Could not apply'] }[sg.status];
+      box.append(el('div', { class: 'suggestion ' + sg.status },
+        el('div', { class: 'row spread' },
+          el('div', { class: 'row' }, el('span', { class: 'badge blue', text: 'Q' + String(sg.question_label).replace(/^\s*q(uestion)?\.?\s*/i, '') }), el('strong', { text: KIND_LABEL[sg.kind] || 'Suggestion' })),
+          status ? el('span', { class: 'badge ' + status[0], text: status[1] }) :
+            el('div', { class: 'row' },
+              el('button', { class: 'btn small primary', type: 'button', onclick: () => { acceptSuggestion(sg); renderRubric(); } }, sg.kind === 'general' ? 'Noted' : 'Accept'),
+              el('button', { class: 'btn small', type: 'button', onclick: () => { sg.status = 'rejected'; save(); renderSuggestions(); } }, 'Reject'))),
+        el('div', { style: 'margin-top:6px', text: sg.summary }),
+        el('div', { class: 'small muted', style: 'margin-top:4px' }, el('strong', { text: 'Why: ' }), sg.reason),
+        detail,
+        sg.note ? el('div', { class: 'small', style: 'color:var(--red)', text: sg.note }) : null));
+    });
+  }
+
   function renderRubric() {
+    renderSuggestions();
     const msgs = $('rubricMessages');
     msgs.innerHTML = '';
     if (rubric.errors.length) msgs.append(el('div', { class: 'notice err' }, el('strong', { text: 'Fix before marking:' }), el('ul', null, rubric.errors.map(e => el('li', { text: e })))));
@@ -273,24 +330,42 @@ Keywords:
     let level = r.empty ? 'red' : keep.some(x => /Poor OCR/.test(x)) ? 'red' : keep.length ? 'amber' : 'green';
     const reasons = keep.slice();
     const flag = (lv, msg) => { reasons.push(msg); if (lv === 'red' || (lv === 'amber' && level === 'green')) level = lv; };
+    const three = (res, acc) => G.threePartScore({
+      max: q.max, cos: res.cosine, coverage: res.coverage, accuracy: acc,
+      w1: state.settings.w1, w2: state.settings.w2, w3: state.settings.w3, step: +state.settings.step, capInaccurate: !!state.settings.capInaccurate
+    });
+    const accOf = x => typeof x.accuracy === 'number' ? x.accuracy : x.mark / q.max; // older marks had no accuracy score
     if (ai) {
-      r.method = 'ai';
-      r.suggested = ai.mark;
-      if (ai.confidence === 'low') flag('amber', 'The AI marker was unsure about this answer.');
-      if (Math.abs(ai.mark - r.formula) >= Math.max(1, 0.3 * q.max)) flag('amber', 'AI mark (' + fmtMark(ai.mark) + ') and formula mark (' + fmtMark(r.formula) + ') differ.');
+      r.three = three(r, accOf(ai));
+      if (state.settings.method === 'formula3') {
+        r.method = 'formula3';
+        r.suggested = r.three.suggested;
+        if (Math.abs(r.three.suggested - ai.mark) >= Math.max(1, 0.3 * q.max)) flag('amber', 'Three-part formula (' + fmtMark(r.three.suggested) + ') and the agents\' examiner mark (' + fmtMark(ai.mark) + ') differ.');
+      } else {
+        r.method = 'ai';
+        r.suggested = ai.mark;
+        if (Math.abs(ai.mark - r.formula) >= Math.max(1, 0.3 * q.max)) flag('amber', 'Agents\' examiner mark (' + fmtMark(ai.mark) + ') and formula mark (' + fmtMark(r.formula) + ') differ.');
+      }
+      if (ai.confidence === 'low') flag('amber', 'The agents were unsure about this answer.');
+      if (r.three.A < 0.5 && !r.empty) flag('amber', 'Low factual accuracy (' + Math.round(r.three.A * 100) + '%)' + (ai.inaccuracies && ai.inaccuracies.length ? ': ' + ai.inaccuracies[0] : '.'));
     } else {
       r.aiPending = true;
-      flag('amber', a.aiError ? 'AI marking failed: ' + a.aiError : (a.ai ? 'Text or rubric changed since the AI marked it. Click "Mark with AI".' : 'Not yet marked by the AI. Showing the formula mark.'));
+      flag('amber', a.aiError ? 'Marking by the agents failed: ' + a.aiError : (a.ai ? 'Text or rubric changed since the agents marked it. Click "Mark with agents".' : 'Not yet marked by the agents. Showing the two-part formula mark.'));
     }
     r.confidence = level;
     r.reasons = reasons;
-    a.originalSuggested = a.aiOriginal !== undefined && a.aiOriginal !== null ? a.aiOriginal : (ai ? ai.mark : formulaOriginal);
+    if (a.aiOriginal !== undefined && a.aiOriginal !== null) {
+      if (state.settings.method === 'formula3') {
+        const ro = a.textEdited ? scoreText(a.ocrText, q) : r;
+        a.originalSuggested = three(ro, a.aiOriginalAccuracy !== undefined && a.aiOriginalAccuracy !== null ? a.aiOriginalAccuracy : a.aiOriginal / q.max).suggested;
+      } else a.originalSuggested = a.aiOriginal;
+    } else a.originalSuggested = ai ? r.suggested : formulaOriginal;
   }
 
   async function aiMarkAnswer(a, q) {
     const key = aiKey(a.text, q);
     if (!a.text.trim()) {
-      a.ai = { mark: 0, criteria: [], rationale: 'No answer was found for this question.', feedback: '', confidence: 'high', key: key };
+      a.ai = { mark: 0, accuracy: 0, inaccuracies: [], criteria: [], rationale: 'No answer was found for this question.', feedback: '', confidence: 'high', key: key };
     } else {
       const r = await SRV.api('ai/grade', {
         question: { label: q.label, title: q.title, max: q.max, model: q.model, keywordGroups: q.keywordGroups },
@@ -299,7 +374,7 @@ Keywords:
       a.ai = Object.assign({}, r, { key: key });
     }
     a.aiError = null;
-    if ((a.aiOriginal === undefined || a.aiOriginal === null) && !a.textEdited) a.aiOriginal = a.ai.mark;
+    if ((a.aiOriginal === undefined || a.aiOriginal === null) && !a.textEdited) { a.aiOriginal = a.ai.mark; a.aiOriginalAccuracy = a.ai.accuracy; }
     scoreAnswer(a, q);
   }
 
@@ -387,7 +462,7 @@ Keywords:
     n.className = 'badge ' + (navigator.onLine ? 'grey' : 'blue');
     n.textContent = navigator.onLine ? 'online' : 'offline';
     if (agents) $('engineLabel').textContent = 'Engine: Adelani Super Intelligent Agents';
-    else $('engineLabel').textContent = 'Engine: ' + { tesseract: 'Tesseract.js (offline)', server: 'AI handwriting reader (server)', claude: 'AI handwriting reader (Claude, cloud)', ocrspace: 'OCR.space (cloud)', best: 'best of Tesseract.js + configured cloud engines' }[state.settings.engine] +
+    else $('engineLabel').textContent = 'Engine: ' + { tesseract: 'Tesseract.js (offline)', server: 'Adelani Super Intelligent Agents', claude: 'AI handwriting reader (Claude, cloud)', ocrspace: 'OCR.space (cloud)', best: 'best of Tesseract.js + configured cloud engines' }[state.settings.engine] +
       (state.settings.pp.enabled ? ' · handwriting boost on' : ' · preprocessing off');
     $('cloudFields').classList.toggle('hidden', !['ocrspace', 'best'].includes(state.settings.engine));
     $('claudeFields').classList.toggle('hidden', SRV.enabled || !['claude', 'best'].includes(state.settings.engine));
@@ -558,6 +633,9 @@ Keywords:
 
   // ------------------------------------------------------------ scripts tab
 
+  const ENGINE_NAMES = { server: 'Adelani Agents', ocrspace: 'OCR.space', claude: 'AI reader', tesseract: 'Tesseract' };
+  const engineName = e => ENGINE_NAMES[e] || e;
+
   function statusBadge(s) {
     const map = { new: ['grey', 'not processed'], processing: ['blue', 'processing…'], review: ['amber', 'awaiting review'], confirmed: ['green', 'confirmed'] };
     const m = map[s.status] || map.new;
@@ -582,7 +660,7 @@ Keywords:
         const sel = el('select', { 'aria-label': 'Question for this page', disabled: s.status === 'confirmed', onchange: e => { p.assign = e.target.value; if (s.status === 'review') { compileScript(s); toast('Answers rebuilt from OCR text.'); } save(); } },
           qOpts.map(([v, t]) => el('option', { value: v, text: t, selected: p.assign === v })));
         const ocrInfo = p.ocr
-          ? el('span', { class: 'badge ' + (p.ocr.dictRatio >= 0.75 ? 'green' : p.ocr.dictRatio >= 0.5 ? 'amber' : 'red'), title: 'Share of recognisable words', text: ({ ocrspace: 'OCR.space', claude: 'AI reader', tesseract: 'Tesseract' }[p.ocr.engine] || p.ocr.engine) + ' · ' + pct(p.ocr.dictRatio, 0) })
+          ? el('span', { class: 'badge ' + (p.ocr.dictRatio >= 0.75 ? 'green' : p.ocr.dictRatio >= 0.5 ? 'amber' : 'red'), title: 'Share of recognisable words', text: engineName(p.ocr.engine) + ' · ' + pct(p.ocr.dictRatio, 0) })
           : p.error ? el('span', { class: 'badge red', title: p.error, text: 'error' }) : el('span', { class: 'badge grey', text: 'no OCR yet' });
         pages.append(el('div', { class: 'page-tile' }, img,
           el('div', { class: 'meta' },
@@ -594,7 +672,7 @@ Keywords:
               el('button', { class: 'btn small danger', title: 'Remove page', disabled: s.status === 'confirmed', onclick: () => { if (!confirm('Remove this page?')) return; s.pages.splice(pi, 1); ST.deleteBlob(p.id); ST.deleteBlob(p.id + ':proc'); dropUrl(p.id); if (!s.pages.length) { state.scripts.splice(si, 1); } else if (s.status === 'review') compileScript(s); save(); renderScripts(); updateCounts(); } }, '✕')
             ),
             p.ocr ? el('details', null, el('summary', { text: 'OCR text' }), el('div', { class: 'ocr-text', text: p.ocr.text || '(empty)' }),
-              p.ocr.candidates && p.ocr.candidates.length > 1 ? el('div', { class: 'small muted' }, p.ocr.candidates.map(c => c.engine + ': ' + (c.error ? 'error' : pct(c.dictRatio, 0))).join(' · ')) : null) : null
+              p.ocr.candidates && p.ocr.candidates.length > 1 ? el('div', { class: 'small muted' }, p.ocr.candidates.map(c => engineName(c.engine) + ': ' + (c.error ? 'error' : pct(c.dictRatio, 0))).join(' · ')) : null) : null
           )));
       });
       const addPages = el('label', { class: 'btn small' }, '+ pages', el('input', { type: 'file', multiple: true, accept: 'image/*,application/pdf,.pdf', onchange: async e => {
@@ -725,6 +803,8 @@ Keywords:
     $('timer').textContent = mmss(ms);
   }
 
+  let reviewCopying = [];
+
   function renderReview() {
     const list = reviewable();
     $('reviewEmpty').classList.toggle('hidden', list.length > 0);
@@ -743,6 +823,7 @@ Keywords:
     const cards = $('questionCards');
     cards.innerHTML = '';
     cardUpdaters.clear();
+    reviewCopying = copyingPairs().filter(pr => pr.a.script === s.id || pr.b.script === s.id);
     rubric.questions.forEach(q => cards.append(questionCard(s, q)));
     renderScriptBar(s);
     timerResume();
@@ -819,22 +900,31 @@ Keywords:
     const metrics = el('div');
     const hl = el('div', { class: 'highlight' });
     const aiPanel = el('div', { class: 'ai-panel' });
-    const aiBtn = el('button', { class: 'btn small', disabled: locked, title: 'Ask the AI marker to mark this answer against the rubric' }, 'Mark with AI');
+    const aiBtn = el('button', { class: 'btn small', disabled: locked, title: 'Ask the agents to mark this answer against the rubric' }, 'Mark with agents');
     const formulaWrap = el('details', null, el('summary', { text: 'Formula cross-check (similarity + keywords)' }), metrics);
 
     function renderAIPanel() {
       aiPanel.innerHTML = '';
       const ai = a.ai && a.ai.key === aiKey(a.text, q) ? a.ai : null;
       aiPanel.append(el('div', { class: 'row spread' },
-        el('strong', { text: ai ? 'AI marker: ' + fmtMark(ai.mark) + ' / ' + fmtMark(q.max) : 'AI marker' }),
+        el('strong', { text: ai ? 'Adelani Agents · examiner mark: ' + fmtMark(ai.mark) + ' / ' + fmtMark(q.max) : 'Adelani Super Intelligent Agents' }),
         ai ? el('span', { class: 'badge ' + ({ high: 'green', medium: 'blue', low: 'amber' }[ai.confidence] || 'grey'), text: ai.confidence + ' confidence' }) : null,
         aiBtn));
       if (!ai) {
-        aiPanel.append(el('p', { class: 'small muted', text: a.aiError ? 'Failed: ' + a.aiError : a.ai ? 'The text or rubric changed after the AI marked this answer.' : 'Not marked by the AI yet.' }));
-        aiBtn.textContent = 'Mark with AI';
+        aiPanel.append(el('p', { class: 'small muted', text: a.aiError ? 'Failed: ' + a.aiError : a.ai ? 'The text or rubric changed after the agents marked this answer.' : 'Not marked by the agents yet.' }));
+        aiBtn.textContent = 'Mark with agents';
         return;
       }
       aiBtn.textContent = 'Re-mark';
+      const t = a.result.three;
+      if (t) {
+        const wv = t.weights.map(x => fmt(x, 2));
+        aiPanel.append(el('div', { class: 'three-part' + (a.result.method === 'formula3' ? ' active' : '') },
+          el('div', { class: 'small' }, el('strong', { text: 'Three-part formula' + (a.result.method === 'formula3' ? ' (suggested mark)' : ' (cross-check)') + ': ' }),
+            'S = M × [w₁C + w₂K + w₃A] = ' + fmtMark(q.max) + ' × [' + wv[0] + '×' + fmt(t.C) + ' + ' + wv[1] + '×' + fmt(t.K) + ' + ' + wv[2] + '×' + fmt(t.A) + '] = ' + fmt(t.raw) + ' → ' + fmtMark(t.suggested)),
+          el('div', { class: 'small muted', text: 'C = semantic similarity · K = keyword/concept coverage · A = factual & conceptual accuracy' + (t.capped ? ' · capped at M × A because the answer is mostly inaccurate' : '') })));
+      }
+      if (ai.inaccuracies && ai.inaccuracies.length) aiPanel.append(el('div', { class: 'small', style: 'margin-top:6px' }, el('strong', { text: 'Inaccuracies found: ' }), el('ul', { class: 'reasons' }, ai.inaccuracies.map(x => el('li', { text: x })))));
       aiPanel.append(el('p', { class: 'small', text: ai.rationale }));
       if (ai.criteria && ai.criteria.length) {
         aiPanel.append(el('table', null,
@@ -931,10 +1021,15 @@ Keywords:
       el('header', null,
         el('h3', { text: q.label + (q.title ? ' — ' + q.title : '') }),
         confBadge, statusBadgeEl,
+        reviewCopying.filter(pr => pr.qid === q.id).map(pr => {
+          const other = pr.a.script === s.id ? pr.b : pr.a;
+          return el('button', { class: 'badge ' + (pr.level === 'likely' ? 'red' : 'amber'), type: 'button', style: 'cursor:pointer;border:none', title: 'Compare the two answers', onclick: () => showCompare(pr) },
+            '⚠ ' + (pr.level === 'likely' ? 'Likely copied' : 'Possible copying') + ': matches ' + other.scriptName + ' (' + Math.round(pr.containment * 100) + '%)');
+        }),
         assignedPage >= 0 ? el('button', { class: 'btn small', onclick: () => { viewer.pageIdx = assignedPage; renderViewer(s); } }, 'Show page') : null),
       el('div', { class: 'qbody' },
         el('div', { class: 'stack' },
-          el('div', { class: 'row spread' }, el('span', { class: 'small', text: a.readable ? 'Answer, readable version (edit to correct; the formula score updates, then re-mark with AI)' : 'Recognised text (edit to correct OCR errors; the score updates)' }),
+          el('div', { class: 'row spread' }, el('span', { class: 'small', text: a.readable ? 'Answer, readable version (edit to correct; the formula score updates, then re-mark with the agents)' : 'Recognised text (edit to correct OCR errors; the score updates)' }),
             el('button', { class: 'btn small', disabled: locked, title: 'Restore the OCR output', onclick: () => { textArea.value = a.ocrText; textArea.dispatchEvent(new Event('input')); } }, 'Reset')),
           textArea,
           a.verbatim && a.verbatim !== a.text ? el('details', null, el('summary', { text: 'Exact transcription (as the student wrote it)' }), el('div', { class: 'highlight', text: a.verbatim })) : null,
@@ -967,7 +1062,51 @@ Keywords:
 
   // ------------------------------------------------------------ results tab
 
+  // ------------------------------------------------------------ copying between scripts
+
+  function copyingPairs() {
+    const entries = [];
+    reviewable().forEach(s => rubric.questions.forEach(q => {
+      const a = s.answers[q.id];
+      if (a) entries.push({ script: s.id, scriptName: s.name, qid: q.id, text: a.verbatim || a.text });
+    }));
+    return G.findCopying(entries, rubric.questions);
+  }
+
+  function showCompare(pair) {
+    const q = qById(pair.qid);
+    $('modalTitle').textContent = (q ? q.label : 'Q' + pair.qid) + ': ' + pair.a.scriptName + ' and ' + pair.b.scriptName;
+    const body = $('modalBody');
+    body.innerHTML = '';
+    body.append(
+      el('p', { class: 'small' }, el('span', { class: 'badge ' + (pair.level === 'likely' ? 'red' : 'amber'), text: pair.level === 'likely' ? 'Likely copied' : 'Possible copying' }),
+        ' ' + Math.round(pair.containment * 100) + '% of the shorter answer\'s own wording is shared; longest identical passage: ' + pair.longestRun + ' words.'),
+      el('div', { class: 'notice warn small' }, el('strong', { text: 'Identical passage: ' }), '"' + pair.passage + '"'),
+      el('div', { class: 'grid2' },
+        el('div', null, el('h3', { text: pair.a.scriptName }), el('div', { class: 'highlight', style: 'max-height:none', text: pair.a.text })),
+        el('div', null, el('h3', { text: pair.b.scriptName }), el('div', { class: 'highlight', style: 'max-height:none', text: pair.b.text }))));
+    $('modal').classList.remove('hidden');
+  }
+
+  function renderCopying() {
+    const out = $('copyingOut');
+    out.innerHTML = '';
+    if (reviewable().length < 2) { out.append(el('p', { class: 'small muted', text: 'Needs at least two processed scripts.' })); return; }
+    const pairs = copyingPairs();
+    if (!pairs.length) { out.append(el('p', { class: 'small', text: '✓ No signs of copying between the ' + reviewable().length + ' processed scripts.' })); return; }
+    out.append(el('div', { class: 'table-wrap' }, el('table', { class: 'data' },
+      el('thead', null, el('tr', null, ['Question', 'Scripts', 'Shared wording', 'Longest identical passage', 'Assessment', ''].map(h => el('th', { text: h })))),
+      el('tbody', null, pairs.map(pr => el('tr', null,
+        el('td', { text: (qById(pr.qid) || {}).label || pr.qid }),
+        el('td', { text: pr.a.scriptName + ' ↔ ' + pr.b.scriptName }),
+        el('td', { class: 'num', text: Math.round(pr.containment * 100) + '%' }),
+        el('td', { class: 'small', text: pr.longestRun + ' words: "' + pr.passage.split(' ').slice(0, 14).join(' ') + (pr.longestRun > 14 ? '…' : '') + '"' }),
+        el('td', null, el('span', { class: 'badge ' + (pr.level === 'likely' ? 'red' : 'amber'), text: pr.level === 'likely' ? 'Likely copied' : 'Possible copying' })),
+        el('td', null, el('button', { class: 'btn small', type: 'button', onclick: () => showCompare(pr) }, 'Compare'))))))));
+  }
+
   function renderResults() {
+    renderCopying();
     const qs = rubric.questions;
     const done = reviewable();
     const table = $('resultsTable');
@@ -1032,9 +1171,12 @@ Keywords:
   }
 
   function longCsv() {
+    const copies = copyingPairs();
+    const copyNote = (s, q) => copies.filter(pr => pr.qid === q.id && (pr.a.script === s.id || pr.b.script === s.id)).map(pr => (pr.a.script === s.id ? pr.b : pr.a).scriptName + ' (' + Math.round(pr.containment * 100) + '%, ' + pr.level + ')').join('; ');
     const rows = [['script', 'question', 'max', 'ocr_engines', 'ocr_recognisable_words', 'cosine', 'keyword_coverage', 'matched_keywords', 'missing_keywords',
       'tool_suggested', 'suggested_after_text_edits', 'final', 'review_status', 'overridden', 'override_reason', 'text_edited', 'confidence', 'off_topic', 'recognised_text',
-      'formula_mark', 'ai_mark', 'ai_confidence', 'ai_rationale', 'ai_feedback', 'exact_transcription']];
+      'formula_mark', 'ai_mark', 'ai_confidence', 'ai_rationale', 'ai_feedback', 'exact_transcription',
+      'accuracy_A', 'three_part_mark', 'inaccuracies', 'marking_method', 'possible_copying_with']];
     reviewable().forEach(s => {
       const engines = Array.from(new Set(s.pages.map(p => p.ocr && p.ocr.engine).filter(Boolean))).join('+');
       rubric.questions.forEach(q => {
@@ -1046,7 +1188,8 @@ Keywords:
           r.matched.map(m => m.keyword).join('; '), r.missed.map(m => m.keywords[0]).join('; '),
           a.originalSuggested, r.suggested, effective(a), a.status, over ? 1 : 0, over ? (a.reason || (a.textEdited ? 'text' : 'judgement')) : '',
           a.textEdited ? 1 : 0, r.confidence, r.offTopic ? 1 : 0, a.text,
-          r.formula, a.ai ? a.ai.mark : '', a.ai ? a.ai.confidence : '', a.ai ? a.ai.rationale : '', a.ai ? a.ai.feedback : '', a.verbatim || '']);
+          r.formula, a.ai ? a.ai.mark : '', a.ai ? a.ai.confidence : '', a.ai ? a.ai.rationale : '', a.ai ? a.ai.feedback : '', a.verbatim || '',
+          r.three ? fmt(r.three.A, 2) : '', r.three ? r.three.suggested : '', a.ai && a.ai.inaccuracies ? a.ai.inaccuracies.join('; ') : '', r.method || 'formula', copyNote(s, q)]);
       });
     });
     return E.toCsv(rows);
@@ -1337,7 +1480,8 @@ Keywords:
     ['setW', 'w', 'num'], ['setTheta', 'theta', 'num'], ['setTau', 'tau', 'num'], ['setStep', 'step', 'num'],
     ['setStop', 'removeStopwords', 'bool'], ['setStem', 'stem', 'bool'], ['setPass', 'passPct', 'num'], ['setBand', 'bandPct', 'num'],
     ['setSeg', 'segMode', 'str'], ['setSubs', 'subs', 'str'], ['setEngine', 'engine', 'str'], ['setOcrEngine', 'ocrSpaceEngine', 'str'],
-    ['setMethod', 'method', 'str'], ['setReadable', 'readable', 'bool']
+    ['setMethod', 'method', 'str'], ['setReadable', 'readable', 'bool'],
+    ['setW1', 'w1', 'num'], ['setW2', 'w2', 'num'], ['setW3', 'w3', 'num'], ['setCap', 'capInaccurate', 'bool']
   ];
   const ppBindings = [['ppEnabled', 'enabled', 'bool'], ['ppInk', 'inkOnly', 'bool'], ['ppLines', 'removeLines', 'bool'], ['ppMedian', 'median', 'num'], ['ppContrast', 'contrast', 'num'], ['ppSharpen', 'sharpen', 'num'], ['ppBinarize', 'binarize', 'str'], ['ppClosing', 'closing', 'num']];
 
@@ -1600,8 +1744,10 @@ Keywords:
         if (rt.value.trim() && !confirm('Replace the current rubric with the ' + r.questions + ' question(s) read from "' + f.name + '"?')) { renderRubric(); return; }
         rt.value = state.rubricText = r.rubricText;
         applyRubric(); renderRubric(); save();
+        state.rubricSuggestions = (r.suggestions || []).map(sg => Object.assign({}, sg, { status: 'pending' }));
+        save(); renderRubric();
         if (r.warnings && r.warnings.length) $('rubricMessages').prepend(el('div', { class: 'notice warn' }, el('strong', { text: 'Check these points from the marking guide:' }), el('ul', null, r.warnings.map(w => el('li', { text: w })))));
-        toast('Rubric created from the marking guide. Check each question before marking.', 6000);
+        toast('Rubric created from the marking guide' + (state.rubricSuggestions.length ? ', with ' + state.rubricSuggestions.length + ' suggestion(s) to review' : '') + '. Check each question before marking.', 6000);
       } catch (err) {
         if (SRV.handleAuthError && SRV.handleAuthError(err)) return;
         msgs.innerHTML = '';

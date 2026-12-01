@@ -68,6 +68,7 @@
           <span id="rubricTotal" class="badge blue">0 marks</span>
         </div>
         <div id="rubricMessages"></div>
+        <div id="rubricSuggestions" class="hidden"></div>
         <div id="rubricPreview"></div>
       </div>
     </div>
@@ -177,6 +178,11 @@
       <div id="summary" class="row" style="gap:10px;margin:10px 0"></div>
       <div class="table-wrap"><table class="data" id="resultsTable"></table></div>
     </div>
+    <div class="card">
+      <h2>Possible copying between scripts</h2>
+      <p class="small muted">Compares every pair of students' answers to the same question and flags long runs of identical wording. Wording that also appears in the model answer or question is ignored, so students who both reproduce the model answer are not flagged. A flag is a reason to look, not proof: always compare the scripts yourself.</p>
+      <div id="copyingOut"></div>
+    </div>
   </section>
 
   <!-- ======================================================= EVALUATION -->
@@ -235,11 +241,20 @@
           <h2>Marking method</h2>
           <div class="field"><span>How suggested marks are produced</span>
             <select id="setMethod">
-              <option value="ai">AI rubric marker (reads the answer like an examiner, explains each mark)</option>
-              <option value="formula">Formula only (similarity + keywords, as in the paper)</option>
+              <option value="formula3">Three-part formula: similarity + keywords + accuracy (recommended)</option>
+              <option value="ai">Agents' examiner mark (holistic, explains each mark)</option>
+              <option value="formula">Two-part formula only (similarity + keywords, as in the paper; works offline)</option>
             </select>
-            <small>The formula score is always shown alongside as a cross-check. Answers where the two disagree are flagged for checking.</small></div>
-          <label class="check"><input type="checkbox" id="setReadable" /> Mark the readable version (spelling and layout tidied by the AI reader; the exact transcription is kept for reference)</label>
+            <small>Whichever you choose, the agents' point-by-point breakdown is shown, and answers where the methods disagree are flagged for checking.</small></div>
+          <div class="field"><span>Three-part formula: S = M × [w₁C + w₂K + w₃A]</span>
+            <div class="row">
+              <label class="small">w₁ similarity (C) <input type="number" id="setW1" min="0" max="1" step="0.05" style="width:80px" /></label>
+              <label class="small">w₂ keywords (K) <input type="number" id="setW2" min="0" max="1" step="0.05" style="width:80px" /></label>
+              <label class="small">w₃ accuracy (A) <input type="number" id="setW3" min="0" max="1" step="0.05" style="width:80px" /></label>
+            </div>
+            <small>Defaults 0.30 / 0.30 / 0.40 are a proposed starting point, not yet validated. Weights are rescaled to sum to 1. Check them against examiners' marks on the Evaluation tab.</small></div>
+          <label class="check"><input type="checkbox" id="setCap" /> Accuracy safeguard: a mostly inaccurate answer (A below 0.5) cannot score more than M × A</label>
+          <label class="check"><input type="checkbox" id="setReadable" /> Mark the readable version (spelling and layout tidied by the agents; the exact transcription is kept for reference)</label>
           <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
         </div>
         <h2>Scoring model</h2>
@@ -373,7 +388,10 @@ Keywords: firewall; filter* | block; rule* | policy</pre>
         <li>Your administrator creates your account. Sign in, change the temporary password, and you're ready. No API key is needed.</li>
         <li><strong>Rubric:</strong> click <em>Import marking guide</em> and choose the lecturer's marking guide (PDF, Word, photo or text). The AI builds the rubric; check each question and its marks before marking.</li>
         <li><strong>Scripts:</strong> photograph or upload pages and run them. The AI reader writes out each page exactly as the student wrote it, then produces a readable version (spelling and layout tidied, content unchanged) and marks every answer against the rubric.</li>
-        <li><strong>Review:</strong> each answer shows the readable text, the exact transcription, the AI's mark with a point-by-point breakdown, feedback for the student, and the formula score as a cross-check. Answers where they disagree are flagged. You confirm every mark.</li>
+        <li><strong>Suggestions:</strong> after reading a marking guide, Adelani Super Intelligent Agents propose improvements (missing points, alternative wordings, marks, clearer model answers), each with a reason. Accept or reject each one; the rubric updates immediately.</li>
+        <li><strong>Review:</strong> each answer shows the readable text, the exact transcription, the agents' point-by-point breakdown, any factual inaccuracies, feedback for the student, and the three-part formula. Answers where the methods disagree are flagged. You confirm every mark.</li>
+        <li><strong>Three-part formula:</strong> S = M × [w₁C + w₂K + w₃A], where C is semantic similarity to the model answer, K is keyword/concept coverage and A is factual and conceptual accuracy judged by the agents (default weights 0.30 / 0.30 / 0.40). With the accuracy safeguard on, a mostly inaccurate answer (A &lt; 0.5) cannot score more than M × A. Without a connection, the two-part formula from the paper is used.</li>
+        <li><strong>Copying check:</strong> Results lists pairs of scripts whose answers to the same question share long runs of identical wording (ignoring wording from the model answer), and Review marks the affected answers. Use <em>Compare</em> to see both answers side by side. A flag is a reason to look, not proof.</li>
       </ul>
       <h3>Using it on a phone or tablet</h3>
       <ul>
@@ -394,6 +412,7 @@ Keywords: firewall; filter* | block; rule* | policy</pre>
 
 <!-- Sign-in (hosted version only) -->
 <div id="authScreen" class="auth hidden" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+ <div class="auth-layout">
   <div class="auth-card card">
     <h1 id="authTitle" style="font-size:1.3rem">Handwritten Theory Grader</h1>
     <p class="muted small">Sign in with the account your administrator created for you.</p>
@@ -411,6 +430,14 @@ Keywords: firewall; filter* | block; rule* | policy</pre>
     </form>
     <p class="copyright small" style="margin-top:14px">© 2026 Michael Adelani Adewusi · Adelani Super Intelligent Agents. All rights reserved. No part or section of this application may be copied.</p>
   </div>
+  <figure class="auth-video">
+    <video id="advertVideo" muted playsinline loop preload="none" poster="media/advert-poster.jpg"
+      controls controlslist="nodownload noplaybackrate noremoteplayback" disablepictureinpicture
+      aria-label="Introduction to the Handwritten Theory Grader"></video>
+    <button class="btn small unmute" id="unmuteBtn" type="button">🔊 Tap for sound</button>
+    <figcaption class="small">See Adelani Super Intelligent Agents read and mark a handwritten script (2 min).</figcaption>
+  </figure>
+ </div>
 </div>
 
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true"><div class="inner"><div class="row spread"><strong id="modalTitle"></strong><button class="btn small" id="modalClose">Close</button></div><div id="modalBody" style="margin-top:8px"></div></div></div>

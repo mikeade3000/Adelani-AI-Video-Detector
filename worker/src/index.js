@@ -253,7 +253,7 @@ async function handleApi(request, env, ctx) {
 
   // ---- AI
   if (path.startsWith('/api/ai/') && method === 'POST') {
-    if (!aiEnabled) throw new HttpError(503, 'AI reading is not configured on this server (the ANTHROPIC_API_KEY secret is missing).');
+    if (!aiEnabled) throw new HttpError(503, 'Adelani Super Intelligent Agents are not set up yet (the ANTHROPIC_API_KEY secret is missing).');
     ai.configure(env);
 
     if (path === '/api/ai/read') {
@@ -278,7 +278,7 @@ async function handleApi(request, env, ctx) {
         answer, step: [0, 0.25, 0.5, 1].includes(Number(step)) ? Number(step) : 0.5
       });
       ctx.waitUntil(record(env, me.id, 'grade', out.usage));
-      return json({ mark: out.mark, criteria: out.criteria, rationale: out.rationale, feedback: out.feedback, confidence: out.confidence });
+      return json({ mark: out.mark, accuracy: Math.max(0, Math.min(1, Number(out.accuracy) || 0)), inaccuracies: out.inaccuracies, criteria: out.criteria, rationale: out.rationale, feedback: out.feedback, confidence: out.confidence });
     }
 
     if (path === '/api/ai/rubric') {
@@ -288,7 +288,7 @@ async function handleApi(request, env, ctx) {
       } else if (!b64ok(file) || typeof mediaType !== 'string') throw new HttpError(400, 'Upload a PDF, Word (.docx), photo or text file.');
       const out = await ai.rubricFromGuide({ fileBase64: file, mediaType, filename, text });
       ctx.waitUntil(record(env, me.id, 'rubric', out.usage));
-      return json({ rubricText: out.rubricText, questions: out.questions, warnings: out.warnings });
+      return json({ rubricText: out.rubricText, questions: out.questions, warnings: out.warnings, suggestions: out.suggestions || [] });
     }
   }
 
@@ -305,7 +305,7 @@ export default {
       if (e instanceof HttpError) return json({ error: e.message, ...(e.extra || {}) }, e.status);
       if (e instanceof ai.AIError) return json({ error: e.message }, e.status);
       console.error(e && e.stack || e);
-      return json({ error: 'Unexpected server error.' }, 500);
+      return json({ error: 'Unexpected error. Please try again.' }, 500);
     }
   }
 };

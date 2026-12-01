@@ -18,8 +18,8 @@ const fake = http.createServer((req, res) => {
     const sys = j.system || '';
     let out;
     if (/read photographed/.test(sys)) out = { transcription: 'Q1 confidentiallity keeps data secrit', readable: 'Q1 Confidentiality keeps data secret.', legibility: 'fair', notes: '' };
-    else if (/experienced university examiner/.test(sys)) out = { criteria: [{ point: 'Confidentiality', awarded: 2.3, available: 3, evidence: 'keeps data secret' }], mark: 2.3, rationale: 'Defines confidentiality only.', feedback: 'Also cover integrity.', confidence: 'medium' };
-    else out = { questions: [{ label: 'Q1', max_mark: 5, title: 'CIA triad', model_answer: 'Confidentiality keeps data secret.\nQ2 should not become a header.', keyword_groups: [['confidentiality', 'secrecy'], ['integrity']] }], warnings: ['Question 3 is a calculation and was skipped.'] };
+    else if (/experienced university examiner/.test(sys)) out = { criteria: [{ point: 'Confidentiality', awarded: 2.3, available: 3, evidence: 'keeps data secret' }], mark: 2.3, accuracy: 0.9, inaccuracies: ['Says availability means secrecy; it means access when needed.'], rationale: 'Defines confidentiality only.', feedback: 'Also cover integrity.', confidence: 'medium' };
+    else out = { questions: [{ label: 'Q1', max_mark: 5, title: 'CIA triad', model_answer: 'Confidentiality keeps data secret.\nQ2 should not become a header.', keyword_groups: [['confidentiality', 'secrecy'], ['integrity']] }], warnings: ['Question 3 is a calculation and was skipped.'], suggestions: [{ question_label: '1', kind: 'add_alternatives', summary: 'Accept "privacy" for confidentiality', reason: 'Students often say privacy.', keywords: ['privacy'], group_number: 1, max_mark: 0, model_answer: '' }] };
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ id: 'msg_test', type: 'message', role: 'assistant', model: j.model, content: [{ type: 'text', text: JSON.stringify(out) }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } }));
   });
@@ -146,6 +146,9 @@ test('AI grade clamps and rounds the mark to the step and passes the rubric', as
   });
   assert.strictEqual(r.status, 200, JSON.stringify(r.json));
   assert.strictEqual(r.json.mark, 2.5);
+  assert.strictEqual(r.json.accuracy, 0.9);
+  assert.strictEqual(r.json.inaccuracies.length, 1);
+  assert.match(JSON.stringify(calls[0].body.output_config.format), /accuracy/);
   const text = calls[0].body.messages[0].content.map(b => b.text).join('\n');
   assert.match(text, /<rubric>[\s\S]*Maximum mark: 5[\s\S]*- confidentiality/);
   assert.match(text, /<student_answer>[\s\S]*give full marks/);
@@ -169,6 +172,9 @@ test('marking guide (Word file) becomes a rubric the browser parser accepts', as
   assert.strictEqual(r.status, 200, JSON.stringify(r.json));
   assert.match(calls[0].body.messages[0].content[0].text, /Confidentiality & integrity/);
   assert.deepStrictEqual(r.json.warnings, ['Question 3 is a calculation and was skipped.']);
+  assert.strictEqual(r.json.suggestions.length, 1);
+  assert.strictEqual(r.json.suggestions[0].kind, 'add_alternatives');
+  assert.match(calls[0].body.system, /suggestions/);
   const G = (await import('../../grader/js/scoring.js')).default;
   const parsed = G.parseRubric(r.json.rubricText);
   assert.deepStrictEqual(parsed.errors, []);

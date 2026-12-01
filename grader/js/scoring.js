@@ -394,6 +394,162 @@
     return { answers: out, unassigned: rest, markersFound: found };
   }
 
+
+  // ------------------------------------------- three-part formula (C, K, A)
+
+  /**
+   * S = M × [w1·C + w2·K + w3·A]
+   *   C = semantic similarity to the model answer (cosine), K = keyword/concept
+   *   coverage, A = factual and conceptual accuracy (0–1, judged by the agents).
+   * Weights are normalised to sum to 1. With capInaccurate, an answer that is
+   * mostly wrong (A < 0.5) cannot score more than M × A, so resembling the model
+   * answer cannot earn marks for incorrect content.
+   */
+  function threePartScore(o) {
+    var w1 = Math.max(0, +o.w1 || 0), w2 = Math.max(0, +o.w2 || 0), w3 = Math.max(0, +o.w3 || 0);
+    var sum = w1 + w2 + w3 || 1;
+    w1 /= sum; w2 /= sum; w3 /= sum;
+    var C = clamp01(o.cos), K = o.coverage === null || o.coverage === undefined ? C : clamp01(o.coverage), A = clamp01(o.accuracy);
+    var raw = o.max * (w1 * C + w2 * K + w3 * A);
+    var capped = false;
+    if (o.capInaccurate && A < 0.5 && raw > o.max * A) { raw = o.max * A; capped = true; }
+    var suggested = Math.max(0, Math.min(o.max, roundTo(raw, o.step)));
+    return { raw: raw, suggested: suggested, capped: capped, C: C, K: K, A: A, weights: [w1, w2, w3] };
+  }
+  function clamp01(x) { x = +x; return isFinite(x) ? Math.max(0, Math.min(1, x)) : 0; }
+
+  // ------------------------------------------- rubric editing (suggestions)
+
+  function cloneRubric(r) { return JSON.parse(JSON.stringify(r)); }
+
+  /** Write a parsed rubric back in the plain-text format parseRubric reads. */
+  function serializeRubric(rubric, header) {
+    var out = header ? [header, ''] : [];
+    (rubric.questions || []).forEach(function (q) {
+      out.push('Q' + q.id + ' [' + (+q.max || 0) + ']' + (q.title ? ' ' + q.title.replace(/\s+/g, ' ').trim() : ''));
+      out.push('Model: ' + String(q.model || '').replace(/\s+/g, ' ').trim());
+      if (q.keywordGroups && q.keywordGroups.length) {
+        out.push('Keywords:');
+        q.keywordGroups.forEach(function (g) {
+          var alts = g.map(function (a) { return String(a).replace(/[|\n]/g, ' ').trim(); }).filter(Boolean);
+          if (alts.length) out.push('- ' + alts.join(' | '));
+        });
+      }
+      out.push('');
+    });
+    return out.join('\n');
+  }
+
+  function normLabel(l) { return String(l || '').toLowerCase().replace(/^\s*q(uestion)?\.?\s*/, '').replace(/[^0-9a-z]/g, ''); }
+
+  /** Apply one accepted suggestion; returns {rubric, applied, message}. */
+  function applySuggestion(rubric, sg) {
+    var r = cloneRubric(rubric);
+    var q = (r.questions || []).filter(function (x) { return x.id === normLabel(sg.question_label); })[0];
+    if (!q) return { rubric: rubric, applied: false, message: 'Question ' + sg.question_label + ' is no longer in the rubric.' };
+    var kw = (sg.keywords || []).map(function (k) { return String(k).trim(); }).filter(Boolean);
+    switch (sg.kind) {
+      case 'add_keyword_group':
+        if (!kw.length) return { rubric: rubric, applied: false, message: 'No keywords to add.' };
+        q.keywordGroups.push(kw);
+        break;
+      case 'add_alternatives':
+        var g = q.keywordGroups[(sg.group_number | 0) - 1];
+        if (!g || !kw.length) return { rubric: rubric, applied: false, message: 'That keyword group no longer exists.' };
+        kw.forEach(function (k) { if (g.map(function (x) { return x.toLowerCase(); }).indexOf(k.toLowerCase()) < 0) g.push(k); });
+        break;
+      case 'set_max_mark':
+        if (!(sg.max_mark > 0)) return { rubric: rubric, applied: false, message: 'No mark given.' };
+        q.max = +sg.max_mark;
+        break;
+      case 'revise_model_answer':
+        if (!String(sg.model_answer || '').trim()) return { rubric: rubric, applied: false, message: 'No model answer given.' };
+        q.model = String(sg.model_answer).trim();
+        break;
+      default:
+        return { rubric: rubric, applied: false, message: 'Advice only: nothing to change automatically.' };
+    }
+    return { rubric: r, applied: true, message: '' };
+  }
+
+  // ------------------------------------------- copying between scripts
+
+  function shingles(tokens, n) {
+    var set = Object.create(null), count = 0;
+    for (var i = 0; i + n <= tokens.length; i++) {
+      var k = tokens.slice(i, i + n).join(' ');
+      if (!set[k]) { set[k] = true; count++; }
+    }
+    return { set: set, count: count };
+  }
+
+  /** Longest run of identical consecutive words shared by two token lists. */
+  function longestCommonRun(a, b) {
+    var best = 0, end = 0, prev = new Array(b.length + 1).fill(0), cur = new Array(b.length + 1).fill(0);
+    for (var i = 1; i <= a.length; i++) {
+      for (var j = 1; j <= b.length; j++) {
+        cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : 0;
+        if (cur[j] > best) { best = cur[j]; end = i; }
+      }
+      var t = prev; prev = cur; cur = t; cur.fill(0);
+    }
+    return { length: best, words: a.slice(end - best, end) };
+  }
+
+  /**
+   * Compare two students' answers to the same question. Word 5-grams that also
+   * occur in the model answer or question are ignored, so students who both echo
+   * the model answer are not flagged. containment = shared / the shorter answer.
+   */
+  function answerSimilarity(textA, textB, opts) {
+    opts = opts || {};
+    var n = opts.n || 5;
+    var ignore = opts.ignore || Object.create(null);
+    var ta = normalizeText(textA), tb = normalizeText(textB);
+    var sa = shingles(ta, n), sb = shingles(tb, n);
+    var ca = 0, cb = 0, shared = 0, k;
+    for (k in sa.set) if (!ignore[k]) { ca++; if (sb.set[k] && !ignore[k]) shared++; }
+    for (k in sb.set) if (!ignore[k]) cb++;
+    var denom = Math.min(ca, cb);
+    var containment = denom ? shared / denom : 0;
+    // Words inside model-answer phrases can never be part of a shared passage.
+    var mask = function (tokens, side) {
+      var m = tokens.slice();
+      for (var i = 0; i + n <= tokens.length; i++) {
+        if (ignore[tokens.slice(i, i + n).join(' ')]) for (var j = i; j < i + n; j++) m[j] = '\u0000' + side + j;
+      }
+      return m;
+    };
+    var run = containment >= 0.15 ? longestCommonRun(mask(ta, 'a'), mask(tb, 'b')) : { length: 0, words: [] };
+    return { containment: containment, shared: shared, ownA: ca, ownB: cb, wordsA: ta.length, wordsB: tb.length, longestRun: run.length, passage: run.words.join(' ') };
+  }
+
+  /**
+   * Find pairs of scripts whose answers to the same question are suspiciously alike.
+   * entries: [{script, scriptName, qid, text}]; questions: [{id, model, title}].
+   * Returns [{qid, a, b, containment, longestRun, passage, level}] sorted by strength.
+   */
+  function findCopying(entries, questions, opts) {
+    opts = Object.assign({ n: 5, minWords: 12, possible: 0.5, likely: 0.8, minRun: 10 }, opts || {});
+    var byQ = {};
+    entries.forEach(function (e) { if (normalizeText(e.text).length >= opts.minWords) (byQ[e.qid] = byQ[e.qid] || []).push(e); });
+    var out = [];
+    Object.keys(byQ).forEach(function (qid) {
+      var q = (questions || []).filter(function (x) { return x.id === qid; })[0] || {};
+      var ignore = shingles(normalizeText((q.model || '') + ' ' + (q.title || '')), opts.n).set;
+      var list = byQ[qid];
+      for (var i = 0; i < list.length; i++) for (var j = i + 1; j < list.length; j++) {
+        var r = answerSimilarity(list[i].text, list[j].text, { n: opts.n, ignore: ignore });
+        if (r.shared < 6) continue; // too little of the students' own wording in common
+        var level = r.containment >= opts.likely && r.longestRun >= opts.minRun ? 'likely'
+          : (r.containment >= opts.possible || r.longestRun >= 2 * opts.minRun) && r.longestRun >= opts.minRun ? 'possible' : null;
+        if (level) out.push({ qid: qid, a: list[i], b: list[j], containment: r.containment, longestRun: r.longestRun, passage: r.passage, level: level });
+      }
+    });
+    out.sort(function (x, y) { return y.containment - x.containment || y.longestRun - x.longestRun; });
+    return out;
+  }
+
   var api = {
     DEFAULTS: DEFAULTS,
     DEFAULT_SUBSTITUTIONS: DEFAULT_SUBSTITUTIONS,
@@ -411,7 +567,13 @@
     scoreResponse: scoreResponse,
     dictionaryRatio: dictionaryRatio,
     rubricVocabulary: rubricVocabulary,
-    segmentAnswers: segmentAnswers
+    segmentAnswers: segmentAnswers,
+    threePartScore: threePartScore,
+    serializeRubric: serializeRubric,
+    applySuggestion: applySuggestion,
+    answerSimilarity: answerSimilarity,
+    findCopying: findCopying,
+    longestCommonRun: longestCommonRun
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GraderScoring = api;

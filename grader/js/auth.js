@@ -30,8 +30,31 @@
     document.body.appendChild(s);
   }
 
+  // Introduction video beside the sign-in form: loads only on this screen and
+  // plays muted (browsers only allow muted autoplay); "Tap for sound" unmutes.
+  function startVideo() {
+    var v = $('advertVideo');
+    if (!v) return;
+    if (!v.querySelector('source')) {
+      // MP4 (H.264) for most browsers; WebM (VP9) for browsers without H.264.
+      [['media/advert.mp4', 'video/mp4'], ['media/advert.webm', 'video/webm']].forEach(function (s) {
+        var el = document.createElement('source'); el.src = s[0]; el.type = s[1]; v.appendChild(el);
+      });
+      v.preload = 'auto';
+      v.load();
+    }
+    v.muted = true;
+    var p = v.play();
+    if (p && p.catch) p.catch(function () { /* autoplay refused (e.g. data saver): the poster and play button remain */ });
+  }
+  function stopVideo() {
+    var v = $('advertVideo');
+    if (v && !v.paused) v.pause();
+  }
+
   function showScreen(which, message) {
     $('authScreen').classList.remove('hidden');
+    startVideo();
     document.body.classList.add('signed-out');
     $('loginForm').classList.toggle('hidden', which !== 'login');
     $('pwForm').classList.toggle('hidden', which !== 'password');
@@ -52,6 +75,7 @@
     }
     $('authScreen').classList.add('hidden');
     document.body.classList.remove('signed-out');
+    stopVideo();
     window.GraderStore.setNamespace('u_' + me.user.id.replace(/-/g, '').slice(0, 16));
     $('userChip').classList.remove('hidden');
     $('userName').textContent = me.user.name + (me.user.role === 'superadmin' ? ' · super admin' : '');
@@ -63,6 +87,15 @@
   var started = false;
 
   function wire() {
+    $('unmuteBtn').addEventListener('click', function () {
+      var v = $('advertVideo');
+      v.muted = !v.muted;
+      if (!v.muted) { v.volume = 1; if (v.paused) v.play(); }
+      $('unmuteBtn').textContent = v.muted ? '🔊 Tap for sound' : '🔇 Mute';
+    });
+    $('advertVideo').addEventListener('volumechange', function () {
+      $('unmuteBtn').textContent = $('advertVideo').muted ? '🔊 Tap for sound' : '🔇 Mute';
+    });
     $('loginForm').addEventListener('submit', function (e) {
       e.preventDefault();
       var btn = $('loginBtn');
@@ -89,7 +122,7 @@
         .catch(function (err) { showScreen('password', err.message); });
     });
     $('pwCancel').addEventListener('click', function () {
-      if (Server.user && !Server.user.mustChangePassword) { $('authScreen').classList.add('hidden'); document.body.classList.remove('signed-out'); }
+      if (Server.user && !Server.user.mustChangePassword) { $('authScreen').classList.add('hidden'); document.body.classList.remove('signed-out'); stopVideo(); }
       else signOut();
     });
     $('changePwBtn').addEventListener('click', function () { showScreen('password', 'Choose a new password (at least 10 characters, with letters and numbers).'); });

@@ -230,7 +230,7 @@ export function createApp(options = {}) {
       answer, step: [0, 0.25, 0.5, 1].includes(Number(step)) ? Number(step) : 0.5
     });
     record(req.user.id, 'grade', out.usage);
-    res.json({ mark: out.mark, criteria: out.criteria, rationale: out.rationale, feedback: out.feedback, confidence: out.confidence });
+    res.json({ mark: out.mark, accuracy: Math.max(0, Math.min(1, Number(out.accuracy) || 0)), inaccuracies: out.inaccuracies, criteria: out.criteria, rationale: out.rationale, feedback: out.feedback, confidence: out.confidence });
   }));
 
   aiRoutes.post('/rubric', wrap(async (req, res) => {
@@ -240,7 +240,7 @@ export function createApp(options = {}) {
     } else if (!b64ok(file) || typeof mediaType !== 'string') return res.status(400).json({ error: 'Upload a PDF, Word (.docx), photo or text file.' });
     const out = await ai.rubricFromGuide({ fileBase64: file, mediaType, filename, text });
     record(req.user.id, 'rubric', out.usage);
-    res.json({ rubricText: out.rubricText, questions: out.questions, warnings: out.warnings });
+    res.json({ rubricText: out.rubricText, questions: out.questions, warnings: out.warnings, suggestions: out.suggestions || [] });
   }));
 
   app.use('/api/ai', aiRoutes);

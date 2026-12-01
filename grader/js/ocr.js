@@ -315,7 +315,8 @@
     return Promise.all(tasks).then(function (results) {
       results.forEach(function (r) { if (!r.error) r.dictRatio = opts.score(r.text); });
       var ok = results.filter(function (r) { return !r.error; });
-      if (!ok.length) throw new Error(results.map(function (r) { return r.engine + ': ' + r.error; }).join(' · '));
+      var names = { server: 'Adelani Agents', tesseract: 'Tesseract', ocrspace: 'OCR.space', claude: 'AI reader' };
+      if (!ok.length) throw new Error(results.map(function (r) { return (names[r.engine] || r.engine) + ': ' + r.error; }).join(' · '));
       // Prefer the AI transcription in best-of mode unless it is clearly worse.
       var bonus = function (r) { return r.engine === 'claude' || r.engine === 'server' ? 0.1 : 0; };
       ok.sort(function (a, b) { return (b.dictRatio + bonus(b)) - (a.dictRatio + bonus(a)); });
