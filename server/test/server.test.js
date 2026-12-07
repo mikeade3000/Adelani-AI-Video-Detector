@@ -18,8 +18,8 @@ const fake = http.createServer((req, res) => {
     const sys = j.system || '';
     let out;
     if (/read photographed/.test(sys)) out = { transcription: 'Q1 confidentiallity keeps data secrit', readable: 'Q1 Confidentiality keeps data secret.', legibility: 'fair', notes: '' };
-    else if (/experienced university examiner/.test(sys)) out = { criteria: [{ point: 'Confidentiality', awarded: 2.3, available: 3, evidence: 'keeps data secret' }], mark: 2.3, accuracy: 0.9, inaccuracies: ['Says availability means secrecy; it means access when needed.'], rationale: 'Defines confidentiality only.', feedback: 'Also cover integrity.', confidence: 'medium' };
-    else out = { questions: [{ label: 'Q1', max_mark: 5, title: 'CIA triad', model_answer: 'Confidentiality keeps data secret.\nQ2 should not become a header.', keyword_groups: [['confidentiality', 'secrecy'], ['integrity']] }], warnings: ['Question 3 is a calculation and was skipped.'], suggestions: [{ question_label: '1', kind: 'add_alternatives', summary: 'Accept "privacy" for confidentiality', reason: 'Students often say privacy.', keywords: ['privacy'], group_number: 1, max_mark: 0, model_answer: '' }] };
+    else if (/experienced university examiner/.test(sys)) out = { criteria: [{ point: 'Confidentiality', awarded: 2.3, available: 3, evidence: 'keeps data secret' }], mark: 2.3, accuracy: 0.9, inaccuracies: ['Says availability means secrecy; it means access when needed.'], final_answers: /calculation/.test(JSON.stringify(j.messages)) ? [{ label: 'x', value_text: '5' }] : [], method_marks: /calculation/.test(JSON.stringify(j.messages)) ? 1 : 0, rationale: 'Defines confidentiality only.', feedback: 'Also cover integrity.', confidence: 'medium' };
+    else out = { questions: [{ label: 'Q1', max_mark: 5, title: 'CIA triad', model_answer: 'Confidentiality keeps data secret.\nQ2 should not become a header.', keyword_groups: [['confidentiality', 'secrecy'], ['integrity']], type: 'prose', final_answer: '', tolerance: '', units: '', steps: [] }, { label: '2', max_mark: 3, title: 'Solve 3x + 7 = 22', model_answer: '$3x = 15$ so $x = 5$', keyword_groups: [], type: 'calculation', final_answer: 'x = 5', tolerance: '0.01', units: '', steps: [{ marks: 1, description: 'Subtracts 7 from both sides' }] }], warnings: ['Question 3 is a calculation and was skipped.'], suggestions: [{ question_label: '1', kind: 'add_alternatives', summary: 'Accept "privacy" for confidentiality', reason: 'Students often say privacy.', keywords: ['privacy'], group_number: 1, max_mark: 0, model_answer: '' }] };
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ id: 'msg_test', type: 'message', role: 'assistant', model: j.model, content: [{ type: 'text', text: JSON.stringify(out) }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } }));
   });
@@ -154,6 +154,26 @@ test('AI grade clamps and rounds the mark to the step and passes the rubric', as
   assert.match(text, /<student_answer>[\s\S]*give full marks/);
 });
 
+test('calculation questions send steps, final answer and tolerance, and return the student\'s final answer', async () => {
+  calls.length = 0;
+  const r = await lecturer('POST', 'ai/grade', {
+    question: { label: 'Q2', title: 'Solve 3x + 7 = 22', max: 3, model: '$3x = 15$ so $x = 5$', keywordGroups: [], type: 'calculation',
+      steps: [{ marks: 1, text: 'Subtracts 7 from both sides' }], answerMarks: 2, finalAnswer: 'x = 5', tolerance: '0.01', units: '' },
+    answer: '3x = 22 - 7 = 15\nx = 5', step: 0.5
+  });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  assert.deepStrictEqual(r.json.finalAnswers, [{ label: 'x', value_text: '5' }]);
+  assert.strictEqual(r.json.methodMarks, 1);
+  const c = calls[0];
+  const text = c.body.messages[0].content.map(b => b.text).join('\n');
+  assert.match(text, /Question type: calculation/);
+  assert.match(text, /- \[1\] Subtracts 7 from both sides/);
+  assert.match(text, /Expected final answer: x = 5/);
+  assert.match(text, /Tolerance: 0.01/);
+  assert.match(c.body.system, /follow-through/);
+  assert.strictEqual(c.body.output_config.effort, 'high');
+});
+
 test('monthly page limit is enforced', async () => {
   const img = Buffer.alloc(300, 7).toString('base64');
   assert.strictEqual((await lecturer('POST', 'ai/read', { image: img, mediaType: 'image/jpeg' })).status, 200); // 2nd page
@@ -178,7 +198,11 @@ test('marking guide (Word file) becomes a rubric the browser parser accepts', as
   const G = (await import('../../grader/js/scoring.js')).default;
   const parsed = G.parseRubric(r.json.rubricText);
   assert.deepStrictEqual(parsed.errors, []);
-  assert.strictEqual(parsed.questions.length, 1, 'model-answer text must not create extra questions');
+  assert.strictEqual(parsed.questions.length, 2, 'model-answer text must not create extra questions');
+  assert.strictEqual(parsed.questions[1].type, 'calculation');
+  assert.strictEqual(parsed.questions[1].finalAnswer, 'x = 5');
+  assert.strictEqual(parsed.questions[1].answerMarks, 2);
+  assert.deepStrictEqual(parsed.questions[1].steps, [{ marks: 1, text: 'Subtracts 7 from both sides' }]);
   assert.strictEqual(parsed.questions[0].max, 5);
   assert.deepStrictEqual(parsed.questions[0].keywordGroups, [['confidentiality', 'secrecy'], ['integrity']]);
 });

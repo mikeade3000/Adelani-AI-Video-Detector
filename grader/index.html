@@ -13,6 +13,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Grader" />
+  <link rel="stylesheet" href="vendor/katex/katex.min.css" />
   <link rel="stylesheet" href="css/app.css" />
 </head>
 <body>
@@ -59,7 +60,8 @@
         </div>
         <p class="muted small">For each question, give a header with the maximum mark, a <code>Model:</code> answer and
           <code>Keywords:</code> groups. Each line is one group, and <code>|</code> separates acceptable alternatives.
-          End a keyword with <code>*</code> to accept any ending (e.g. <code>encrypt*</code>).</p>
+          End a keyword with <code>*</code> to accept any ending (e.g. <code>encrypt*</code>).
+          For maths and statistics, add <code>Type: calculation</code>, <code>Steps:</code> with method marks (e.g. <code>- [1] Finds the mean</code>), <code>Final answer:</code>, and optionally <code>Tolerance:</code> and <code>Units:</code> (see Help).</p>
         <textarea id="rubricText" class="code" rows="26" spellcheck="false" placeholder="Q1 [5] Title&#10;Model: ...&#10;Keywords:&#10;- store | save | retain&#10;- ..."></textarea>
       </div>
       <div class="card">
@@ -375,12 +377,31 @@ Keywords:
 Q2 (5 marks)
 Max: 5
 Model: ...
-Keywords: firewall; filter* | block; rule* | policy</pre>
+Keywords: firewall; filter* | block; rule* | policy
+
+Q3 [5] Find the mean and standard deviation of 2, 4, 4, 4, 5, 5, 7, 9
+Type: calculation
+Model: Mean = $\frac{40}{8} = 5$. Squared deviations sum to 32, so $\sigma^2 = \frac{32}{8} = 4$ and $\sigma = 2$.
+Final answer: mean = 5; sd = 2
+Tolerance: 0.01
+Units:
+Steps:
+- [1] Adds the values and divides by n to get the mean
+- [1] Finds the squared deviations from the mean
+- [1] Divides by n to get the variance and takes the square root</pre>
+      <h3>Mathematics, statistics and formula questions</h3>
+      <ul>
+        <li><strong>Type: calculation</strong> marks a question as worked mathematics. <strong>Steps</strong> are method marks (in square brackets); the final answer gets the remaining marks (above: 5 − 3 = 2 marks).</li>
+        <li><strong>Final answer:</strong> the expected result(s); separate several with <code>;</code> and label each (<code>mean = 5; sd = 2</code>). Numbers may be written as 0.75, 3/4, 75%, 1.2×10^-3 or 1.2e-3.</li>
+        <li><strong>Tolerance:</strong> how close the student must be: <code>0.01</code> (± absolute), <code>1%</code>, <code>2 dp</code> or <code>3 sf</code>. Default 0.5%.</li>
+        <li>Adelani Super Intelligent Agents read handwritten maths line by line (typeset on screen), award method marks step by step with <em>follow-through</em> (a correct method on a wrong earlier value still earns method marks), and point out each arithmetic slip. The app then checks the final answer itself against your expected value and tolerance, and flags any disagreement.</li>
+        <li>Write maths in the model answer with <code>$...$</code> (LaTeX), e.g. <code>$\sqrt{x}$</code>, <code>$\bar{x}$</code>, <code>$\sum x_i$</code>, <code>$x^2$</code>, to see it typeset. Marking guides with calculation questions are converted automatically.</li>
+      </ul>
       <h3>Important limits</h3>
       <ul>
         <li>The suggested score is a <strong>first reading, not a final grade</strong>. Every mark must be reviewed by an examiner.</li>
         <li>Scoring measures word overlap, not meaning. Answers in vocabulary the rubric did not anticipate can be under-scored, and lists of keywords can be over-scored. Add alternatives to the keyword groups.</li>
-        <li>Mathematical notation, formulae and diagrams are not recognised reliably. Use the tool for prose answers.</li>
+        <li>Mathematics, statistics and formulas need Adelani Super Intelligent Agents (the offline reader cannot read maths). Graphs and diagrams the student draws are described, not marked: mark those parts yourself.</li>
         <li>Faint, skewed, shadowed or low-resolution scans (below about 150 dpi) give much worse OCR.</li>
       </ul>
       <h3>Hosted version (with sign-in)</h3>
@@ -451,6 +472,8 @@ Keywords: firewall; filter* | block; rule* | policy</pre>
 <script src="js/ocr.js"></script>
 <script src="js/store.js"></script>
 <script src="js/evaluation.js"></script>
+<script src="vendor/katex/katex.min.js"></script>
+<script src="vendor/katex/auto-render.min.js"></script>
 <script src="js/auth.js"></script>
 </body>
 </html>

@@ -226,11 +226,17 @@ export function createApp(options = {}) {
     if (answer.length > 30000 || q.model.length > 30000) return res.status(400).json({ error: 'Answer or model answer is too long.' });
     const groups = Array.isArray(q.keywordGroups) ? q.keywordGroups.filter(Array.isArray).map(g => g.map(String).slice(0, 20)).slice(0, 40) : [];
     const out = await ai.gradeAnswer({
-      question: { label: String(q.label || '').slice(0, 20), title: String(q.title || '').slice(0, 300), max, model: q.model, keywordGroups: groups },
+      question: {
+          label: String(q.label || '').slice(0, 20), title: String(q.title || '').slice(0, 300), max, model: q.model, keywordGroups: groups,
+          type: q.type === 'calculation' ? 'calculation' : 'prose',
+          steps: Array.isArray(q.steps) ? q.steps.slice(0, 30).map(st => ({ marks: Math.max(0, Number(st && st.marks) || 0), text: String(st && st.text || '').slice(0, 400) })) : [],
+          answerMarks: Math.max(0, Number(q.answerMarks) || 0),
+          finalAnswer: String(q.finalAnswer || '').slice(0, 400), tolerance: String(q.tolerance || '').slice(0, 50), units: String(q.units || '').slice(0, 50)
+        },
       answer, step: [0, 0.25, 0.5, 1].includes(Number(step)) ? Number(step) : 0.5
     });
     record(req.user.id, 'grade', out.usage);
-    res.json({ mark: out.mark, accuracy: Math.max(0, Math.min(1, Number(out.accuracy) || 0)), inaccuracies: out.inaccuracies, criteria: out.criteria, rationale: out.rationale, feedback: out.feedback, confidence: out.confidence });
+    res.json({ mark: out.mark, accuracy: Math.max(0, Math.min(1, Number(out.accuracy) || 0)), inaccuracies: out.inaccuracies, finalAnswers: out.final_answers || [], methodMarks: Math.max(0, Number(out.method_marks) || 0), criteria: out.criteria, rationale: out.rationale, feedback: out.feedback, confidence: out.confidence });
   }));
 
   aiRoutes.post('/rubric', wrap(async (req, res) => {

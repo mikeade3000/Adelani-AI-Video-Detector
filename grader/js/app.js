@@ -288,7 +288,12 @@ Keywords:
     rubric.questions.forEach(q => {
       pv.append(el('div', { class: 'q-preview' },
         el('div', { class: 'row spread' }, el('strong', { text: q.label + (q.title ? ' — ' + q.title : '') }), el('span', { class: 'badge blue', text: fmtMark(q.max) + ' marks' })),
-        el('div', { class: 'model', text: q.model || '(no model answer)' }),
+        q.type === 'calculation' ? el('span', { class: 'badge amber', text: 'Calculation' }) : null,
+        mathEl(q.model || '(no model answer)', 'model'),
+        q.type === 'calculation' ? el('div', { class: 'small' },
+          q.steps.length ? el('div', null, el('strong', { text: 'Method marks: ' }), q.steps.map(st => el('span', { class: 'chip', text: '[' + fmtMark(st.marks) + '] ' + st.text }))) : null,
+          el('div', null, el('strong', { text: 'Final answer (' + fmtMark(q.answerMarks) + ' mark' + (q.answerMarks === 1 ? '' : 's') + '): ' }), q.finalAnswer || '— (judged by the agents)',
+            q.toleranceText ? ' · tolerance ' + q.toleranceText : ' · tolerance 0.5% (default)', q.units ? ' · units ' + q.units : '')) : null,
         el('div', null, q.keywordGroups.length
           ? q.keywordGroups.map((g, i) => el('span', { class: 'chip', title: 'Keyword group ' + (i + 1) }, g.join(' | ')))
           : el('span', { class: 'small muted', text: 'No keyword groups — similarity only.' }))
@@ -315,10 +320,64 @@ Keywords:
 
   // Identifies the exact text + rubric an AI mark was given for, so edits or
   // rubric changes mark it as out of date.
-  function aiKey(text, q) { return [text, q.max, q.model, JSON.stringify(q.keywordGroups)].join('\u0000'); }
+  function aiKey(text, q) {
+    const base = [text, q.max, q.model, JSON.stringify(q.keywordGroups)];
+    if (q.type === 'calculation') base.push('calc', JSON.stringify(q.steps), q.finalAnswer, q.toleranceText, q.units);
+    return base.join('\u0000');
+  }
+
+  // Typeset LaTeX written between $...$ (or $$...$$) with the bundled KaTeX.
+  function mathEl(text, cls) {
+    const d = el('div', { class: cls || 'highlight math', text: text });
+    if (window.renderMathInElement && /\$|\\\(|\\\[/.test(text)) {
+      try {
+        window.renderMathInElement(d, { delimiters: [{ left: '$$', right: '$$', display: true }, { left: '$', right: '$', display: false }, { left: '\\(', right: '\\)', display: false }, { left: '\\[', right: '\\]', display: true }], throwOnError: false });
+      } catch (e) { /* show the plain text */ }
+    }
+    return d;
+  }
+
+  // Calculation questions: method marks from the agents (step by step, with follow-through)
+  // plus final-answer marks from the app's own numeric check against the rubric's answer.
+  function scoreCalculation(a, q, r) {
+    const ai = a.ai && a.ai.key === aiKey(a.text, q) ? a.ai : null;
+    const check = G.checkFinalAnswers(q, a.text, ai ? ai.finalAnswers : null);
+    const step = +state.settings.step || 0;
+    const keep = r.reasons.filter(x => /No text was recognised/.test(x));
+    let level = r.empty ? 'red' : 'green';
+    const reasons = keep.slice();
+    const flag = (lv, msg) => { reasons.push(msg); if (lv === 'red' || (lv === 'amber' && level === 'green')) level = lv; };
+    let method = null, answer = null;
+    if (check.available) answer = q.answerMarks * check.correct / check.total;
+    if (ai) {
+      method = Math.max(0, Math.min(q.stepsTotal, typeof ai.methodMarks === 'number' ? ai.methodMarks : Math.min(ai.mark, q.stepsTotal)));
+      if (answer === null) answer = Math.max(0, Math.min(q.answerMarks, ai.mark - method));
+      else {
+        const agentsAnswer = Math.max(0, ai.mark - method);
+        if ((agentsAnswer > 0) !== (answer > 0) && q.answerMarks > 0) flag('amber', 'The agents and the independent answer check disagree about the final answer. Check it.');
+      }
+      if (ai.confidence === 'low') flag('amber', 'The agents were unsure about this answer.');
+    } else {
+      if (!r.empty) flag(useAIMarking() ? 'amber' : 'red', useAIMarking()
+        ? (a.aiError ? 'Marking by the agents failed: ' + a.aiError : 'Method marks not yet given by the agents. Click "Mark with agents".')
+        : 'Method marks need the examiner: the agents are not used for this question.');
+    }
+    if (check.available && !r.empty) check.details.filter(d => !d.ok).forEach(d => flag('amber', 'Final answer' + (d.label ? ' for ' + d.label : '') + ': expected ' + d.expected + ', found ' + (d.found || 'nothing') + '.'));
+    const raw = (method || 0) + (answer || 0);
+    r.calc = { method: method, answer: answer, check: check, stepsTotal: q.stepsTotal, answerMarks: q.answerMarks };
+    r.method = 'calculation';
+    r.suggested = Math.max(0, Math.min(q.max, G.roundTo(raw, step)));
+    r.raw = raw;
+    r.confidence = level;
+    r.reasons = reasons;
+    a.result = r;
+    if (ai && !a.textEdited && (a.calcOriginal === undefined || a.calcOriginal === null)) a.calcOriginal = r.suggested;
+    a.originalSuggested = a.calcOriginal !== undefined && a.calcOriginal !== null ? a.calcOriginal : r.suggested;
+  }
 
   function scoreAnswer(a, q) {
     const r = scoreText(a.text, q);
+    if (q.type === 'calculation') { r.formula = r.suggested; return scoreCalculation(a, q, r); }
     const formulaOriginal = a.textEdited ? scoreText(a.ocrText, q).suggested : r.suggested;
     r.formula = r.suggested;
     a.result = r;
@@ -365,10 +424,13 @@ Keywords:
   async function aiMarkAnswer(a, q) {
     const key = aiKey(a.text, q);
     if (!a.text.trim()) {
-      a.ai = { mark: 0, accuracy: 0, inaccuracies: [], criteria: [], rationale: 'No answer was found for this question.', feedback: '', confidence: 'high', key: key };
+      a.ai = { mark: 0, accuracy: 0, inaccuracies: [], finalAnswers: [], methodMarks: 0, criteria: [], rationale: 'No answer was found for this question.', feedback: '', confidence: 'high', key: key };
     } else {
       const r = await SRV.api('ai/grade', {
-        question: { label: q.label, title: q.title, max: q.max, model: q.model, keywordGroups: q.keywordGroups },
+        question: {
+          label: q.label, title: q.title, max: q.max, model: q.model, keywordGroups: q.keywordGroups,
+          type: q.type, steps: q.steps, answerMarks: q.answerMarks, finalAnswer: q.finalAnswer, tolerance: q.toleranceText, units: q.units
+        },
         answer: a.text, step: +state.settings.step
       });
       a.ai = Object.assign({}, r, { key: key });
@@ -900,6 +962,7 @@ Keywords:
     const metrics = el('div');
     const hl = el('div', { class: 'highlight' });
     const aiPanel = el('div', { class: 'ai-panel' });
+    const mathBox = el('div');
     const aiBtn = el('button', { class: 'btn small', disabled: locked, title: 'Ask the agents to mark this answer against the rubric' }, 'Mark with agents');
     const formulaWrap = el('details', null, el('summary', { text: 'Formula cross-check (similarity + keywords)' }), metrics);
 
@@ -916,7 +979,17 @@ Keywords:
         return;
       }
       aiBtn.textContent = 'Re-mark';
-      const t = a.result.three;
+      const c = a.result.calc;
+      if (c) {
+        aiPanel.append(el('div', { class: 'three-part active' },
+          el('div', { class: 'small' }, el('strong', { text: 'Calculation marking (suggested mark): ' }),
+            'method ' + fmtMark(c.method || 0) + ' / ' + fmtMark(c.stepsTotal) + ' + final answer ' + fmtMark(c.answer || 0) + ' / ' + fmtMark(c.answerMarks) + ' = ' + fmtMark(a.result.suggested)),
+          c.check.available ? el('div', { class: 'small', style: 'margin-top:4px' }, el('strong', { text: 'Independent answer check: ' }),
+            c.check.details.map(d => el('span', { class: 'chip ' + (d.ok ? 'hit' : 'miss'), text: (d.label ? d.label + ': ' : '') + 'expected ' + d.expected + ', found ' + (d.found || '—') + (d.ok ? ' ✓' : ' ✗') }))) :
+            el('div', { class: 'small muted', text: 'No expected final answer in the rubric, so the agents judged the answer.' }),
+          el('div', { class: 'small muted', text: 'Method marks by the agents (with follow-through); final-answer marks by the app\'s own check against the rubric' + (q.toleranceText ? ' (tolerance ' + q.toleranceText + ')' : ' (tolerance 0.5%)') + '.' })));
+      }
+      const t = c ? null : a.result.three;
       if (t) {
         const wv = t.weights.map(x => fmt(x, 2));
         aiPanel.append(el('div', { class: 'three-part' + (a.result.method === 'formula3' ? ' active' : '') },
@@ -972,6 +1045,8 @@ Keywords:
       ].filter(Boolean));
       hl.innerHTML = '';
       hl.append(a.text.trim() ? highlightNodes(a.text, r.matched) : el('span', { class: 'muted', text: '(no text)' }));
+      mathBox.innerHTML = '';
+      mathBox.append(mathEl(a.text || '(no text)'));
       const aiOn = useAIMarking();
       aiPanel.classList.toggle('hidden', !aiOn);
       formulaWrap.open = !aiOn;
@@ -1032,9 +1107,10 @@ Keywords:
           el('div', { class: 'row spread' }, el('span', { class: 'small', text: a.readable ? 'Answer, readable version (edit to correct; the formula score updates, then re-mark with the agents)' : 'Recognised text (edit to correct OCR errors; the score updates)' }),
             el('button', { class: 'btn small', disabled: locked, title: 'Restore the OCR output', onclick: () => { textArea.value = a.ocrText; textArea.dispatchEvent(new Event('input')); } }, 'Reset')),
           textArea,
+          q.type === 'calculation' || /\$/.test(a.text) ? el('details', { open: q.type === 'calculation' }, el('summary', { text: 'Working, typeset' }), mathBox) : null,
           a.verbatim && a.verbatim !== a.text ? el('details', null, el('summary', { text: 'Exact transcription (as the student wrote it)' }), el('div', { class: 'highlight', text: a.verbatim })) : null,
           el('details', null, el('summary', { text: 'Matched words in context' }), hl),
-          el('details', null, el('summary', { text: 'Model answer' }), el('div', { class: 'highlight', text: q.model }))),
+          el('details', null, el('summary', { text: q.type === 'calculation' ? 'Model answer (worked solution)' : 'Model answer' }), mathEl(q.model))),
         el('div', { class: 'stack' },
           el('div', { class: 'mark-box' }, el('span', { class: 'small muted', text: 'Suggested' }), suggestEl),
           el('div', { class: 'mark-box' }, el('span', { class: 'small muted', text: 'Final mark' }), finalInput, acceptBtn),
@@ -1176,7 +1252,7 @@ Keywords:
     const rows = [['script', 'question', 'max', 'ocr_engines', 'ocr_recognisable_words', 'cosine', 'keyword_coverage', 'matched_keywords', 'missing_keywords',
       'tool_suggested', 'suggested_after_text_edits', 'final', 'review_status', 'overridden', 'override_reason', 'text_edited', 'confidence', 'off_topic', 'recognised_text',
       'formula_mark', 'ai_mark', 'ai_confidence', 'ai_rationale', 'ai_feedback', 'exact_transcription',
-      'accuracy_A', 'three_part_mark', 'inaccuracies', 'marking_method', 'possible_copying_with']];
+      'accuracy_A', 'three_part_mark', 'inaccuracies', 'marking_method', 'possible_copying_with', 'question_type', 'method_marks', 'final_answer_marks', 'final_answer_check']];
     reviewable().forEach(s => {
       const engines = Array.from(new Set(s.pages.map(p => p.ocr && p.ocr.engine).filter(Boolean))).join('+');
       rubric.questions.forEach(q => {
@@ -1189,7 +1265,9 @@ Keywords:
           a.originalSuggested, r.suggested, effective(a), a.status, over ? 1 : 0, over ? (a.reason || (a.textEdited ? 'text' : 'judgement')) : '',
           a.textEdited ? 1 : 0, r.confidence, r.offTopic ? 1 : 0, a.text,
           r.formula, a.ai ? a.ai.mark : '', a.ai ? a.ai.confidence : '', a.ai ? a.ai.rationale : '', a.ai ? a.ai.feedback : '', a.verbatim || '',
-          r.three ? fmt(r.three.A, 2) : '', r.three ? r.three.suggested : '', a.ai && a.ai.inaccuracies ? a.ai.inaccuracies.join('; ') : '', r.method || 'formula', copyNote(s, q)]);
+          r.three ? fmt(r.three.A, 2) : '', r.three ? r.three.suggested : '', a.ai && a.ai.inaccuracies ? a.ai.inaccuracies.join('; ') : '', r.method || 'formula', copyNote(s, q), q.type || 'prose',
+          r.calc && r.calc.method !== null ? r.calc.method : '', r.calc && r.calc.answer !== null ? r.calc.answer : '',
+          r.calc && r.calc.check.available ? r.calc.check.details.map(d => (d.label ? d.label + ' ' : '') + 'expected ' + d.expected + ' found ' + (d.found || '-') + (d.ok ? ' OK' : ' WRONG')).join('; ') : '']);
       });
     });
     return E.toCsv(rows);

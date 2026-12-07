@@ -14,4 +14,5 @@ components only:
 - grader/vendor/tesseract-core  tesseract.js-core, Apache License 2.0 (grader/vendor/tesseract-core/LICENSE)
 - grader/vendor/lang            Tesseract English model, Apache License 2.0
 - grader/vendor/anthropic       Anthropic TypeScript SDK, MIT License (grader/vendor/anthropic/LICENSE)
+- grader/vendor/katex           KaTeX maths typesetting, MIT License (grader/vendor/katex/LICENSE)
 - npm dependencies of server/ and worker/ under their respective licences.

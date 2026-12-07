@@ -282,3 +282,7 @@ footer.copyright { max-width: 1400px; margin: 0 auto; padding: 8px 16px 28px; te
 .suggestion { border: 1px solid var(--border); border-left: 5px solid var(--accent); border-radius: 8px; padding: 10px 12px; margin-top: 10px; background: var(--surface); }
 .suggestion.accepted { border-left-color: var(--green); opacity: .85; }
 .suggestion.rejected, .suggestion.noted { border-left-color: var(--border); opacity: .7; }
+
+.highlight.math, .q-preview .model { white-space: pre-wrap; }
+.math .katex { font-size: 1.08em; }
+.math .katex-display { margin: .4em 0; overflow-x: auto; overflow-y: hidden; }

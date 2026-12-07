@@ -41,10 +41,104 @@
   // ---------------------------------------------------------------- rubric
 
   var Q_HEADER = /^\s*(?:q|qn|ques|question)\s*\.?\s*([0-9]+[a-z]?)\s*(?:\[\s*([0-9]+(?:\.[0-9]+)?)\s*(?:marks?)?\s*\]|\(\s*([0-9]+(?:\.[0-9]+)?)\s*(?:marks?)?\s*\))?\s*[:.\-–]?\s*(.*)$/i;
-  var DIRECTIVE = /^\s*(model|model answer|answer|keywords?|key words?|max|marks?|title)\s*:\s*(.*)$/i;
+  var DIRECTIVE = /^\s*(model|model answer|worked solution|answer|keywords?|key words?|max|marks?|title|type|final answers?|tolerance|units?|steps?|method marks?)\s*:\s*(.*)$/i;
 
   function splitGroup(s) {
     return s.split('|').map(function (x) { return x.trim(); }).filter(Boolean);
+  }
+
+  // ------------------------------------------------ calculation questions
+
+  // A method step: "- [2] Uses the formula n(n-1)/2" (marks in [ ] or ( ), or "2 marks:").
+  function addStep(q, line) {
+    var t = String(line).replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '');
+    var m = t.match(/^\s*[\[(]\s*(\d+(?:\.\d+)?)\s*(?:marks?|m)?\s*[\])]\s*(.*)$/i) || t.match(/^\s*(\d+(?:\.\d+)?)\s*marks?\s*[:\-–]\s*(.*)$/i);
+    if (m) q.steps.push({ marks: parseFloat(m[1]), text: m[2].trim() });
+    else if (t.trim()) q.steps.push({ marks: 1, text: t.trim() });
+  }
+
+  // "1%" relative; "0.01" or "±0.01" absolute; "2 dp" = ±0.005; "3 sf" relative. Default 0.5%.
+  function parseTolerance(text) {
+    var t = String(text || '').toLowerCase().replace(/[±+]/g, '').trim();
+    var m;
+    if (!t) return { rel: 0.005, abs: 1e-9 };
+    if ((m = t.match(/^(\d+(?:\.\d+)?)\s*%/))) return { rel: parseFloat(m[1]) / 100, abs: 1e-9 };
+    if ((m = t.match(/^(\d+)\s*(?:dp|d\.p\.|decimal)/))) return { rel: 0, abs: 0.5 * Math.pow(10, -parseInt(m[1], 10)) + 1e-12 };
+    if ((m = t.match(/^(\d+)\s*(?:sf|s\.f\.|significant)/))) return { rel: 0.5 * Math.pow(10, 1 - parseInt(m[1], 10)), abs: 1e-12 };
+    if ((m = t.match(/^(\d*\.?\d+(?:e-?\d+)?)/))) return { rel: 0, abs: parseFloat(m[1]) };
+    return { rel: 0.005, abs: 1e-9 };
+  }
+
+  /** Read a number written by a student or in LaTeX: 3/4, \frac{3}{4}, 45%, −2.5, 1,200, 1.2×10^{-3}, 1.2e-3. */
+  function parseNumber(str) {
+    var t = String(str || '').replace(/[−–]/g, '-').replace(/\\left|\\right|\\,|\\!|\;|\s+/g, '')
+      .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)').replace(/\\(?:times|cdot)/g, '×')
+      .replace(/\$/g, '');
+    var m;
+    if ((m = t.match(/^\(?(-?\d+(?:\.\d+)?)\)?\/\(?(\d+(?:\.\d+)?)\)?$/))) { var d = parseFloat(m[2]); return d ? parseFloat(m[1]) / d : NaN; }
+    if ((m = t.match(/^(-?\d+(?:\.\d+)?)(?:[×x*]10\^\{?(-?\d+)\}?|e(-?\d+))$/i))) return parseFloat(m[1]) * Math.pow(10, parseInt(m[2] || m[3], 10));
+    if ((m = t.match(/^(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d*\.?\d+)(%?)$/))) return parseFloat(m[1].replace(/,/g, ''));
+    return NaN;
+  }
+
+  /** "mean = 5; sd = 2" -> [{label:'mean', value:5, text:'5'}, ...] */
+  function parseExpectedAnswers(text) {
+    return String(text || '').split(';').map(function (part) {
+      part = part.trim();
+      if (!part) return null;
+      var m = part.match(/^(.*?)\s*[=:≈]\s*([^=:≈]+)$/);
+      var label = m ? m[1].trim() : '';
+      var valText = (m ? m[2] : part).trim();
+      var unitless = valText.replace(/\s*[a-zA-Zµ°£$₦%]+[a-zA-Z0-9\/^²³]*\s*$/, function (u) { return /%/.test(u) ? '%' : ''; }).trim();
+      return { label: label, text: valText, value: parseNumber(unitless), percent: /%/.test(valText) };
+    }).filter(function (x) { return x && isFinite(x.value); });
+  }
+
+  function numbersMatch(found, expected, tol, percent) {
+    var t = tol || { rel: 0.005, abs: 1e-9 };
+    var close = function (a) { return Math.abs(a - expected) <= Math.max(t.abs, t.rel * Math.abs(expected)); };
+    if (close(found)) return true;
+    // 45% written as 0.45 (or the other way round) counts as the same answer.
+    return !!percent && (close(found * 100) || close(found / 100));
+  }
+
+  /** Numbers that appear in the final part of a student's working (after the last "=" signs, "answer", "therefore"...). */
+  function extractFinalNumbers(text) {
+    var lines = String(text || '').split(/\n/).map(function (l) { return l.trim(); }).filter(Boolean);
+    var tail = lines.slice(-4);
+    var marked = lines.filter(function (l) { return /\b(ans(wer)?|therefore|hence|thus|final)\b|∴|\\therefore|\\boxed/i.test(l); });
+    var cands = [];
+    marked.concat(tail).forEach(function (l, i) {
+      var after = l.split(/=|≈|\\approx/).pop();
+      var toks = after.match(/-?\\frac\{[^{}]+\}\{[^{}]+\}|-?\d[\d,]*(?:\.\d+)?(?:\s*(?:\/|×|x|\\times)\s*(?:10\^\{?-?\d+\}?|\d+(?:\.\d+)?))?(?:e-?\d+)?%?|-?\.\d+%?/g) || [];
+      toks.forEach(function (tok) { var v = parseNumber(tok); if (isFinite(v)) cands.push({ value: v, text: tok, line: l, priority: i < marked.length ? 0 : 1 }); });
+    });
+    return cands;
+  }
+
+  /**
+   * Independent final-answer check for a calculation question. Uses the agents'
+   * extracted final answers when given (values: [{label, value_text}]) and falls
+   * back to scanning the end of the student's working.
+   */
+  function checkFinalAnswers(q, studentText, extracted) {
+    var exp = q.answers || [];
+    if (!exp.length) return { available: false, details: [], correct: 0, total: 0 };
+    var fromAgents = (extracted || []).map(function (e) { return { label: e.label || '', value: parseNumber(e.value_text !== undefined ? e.value_text : e.value), text: String(e.value_text !== undefined ? e.value_text : e.value) }; })
+      .filter(function (e) { return isFinite(e.value); });
+    var fromText = extractFinalNumbers(studentText);
+    var details = exp.map(function (e, i) {
+      var pool = fromAgents.length ? fromAgents : fromText;
+      // Prefer a candidate with the same label, then the same position, then any.
+      var lab = e.label.toLowerCase();
+      var labelled = lab ? pool.filter(function (c) { return (c.label || c.line || '').toLowerCase().indexOf(lab) >= 0; }) : [];
+      var ordered = labelled.concat(fromAgents.length && pool[i] ? [pool[i]] : [], pool);
+      var hit = ordered.filter(function (c) { return numbersMatch(c.value, e.value, q.tolerance, e.percent); })[0];
+      var shown = hit || labelled[0] || (fromAgents.length ? pool[i] : pool[pool.length - 1]) || null;
+      return { label: e.label, expected: e.text, found: shown ? shown.text : '', ok: !!hit };
+    });
+    var correct = details.filter(function (d) { return d.ok; }).length;
+    return { available: true, details: details, correct: correct, total: details.length, source: fromAgents.length ? 'agents' : 'text' };
   }
 
   function parseRubric(text) {
@@ -59,8 +153,20 @@
       if (!q) return;
       q.model = q.model.trim();
       if (!q.max || !(q.max > 0)) errors.push(q.label + ': maximum mark is missing (write e.g. "Q1 [5]" or "Max: 5").');
-      if (!q.model) errors.push(q.label + ': model answer is missing (add a "Model:" line).');
-      if (!q.keywordGroups.length) warnings.push(q.label + ': no keyword groups — the score will use similarity only.');
+      if (!q.model) errors.push(q.label + ': model answer is missing (add a "Model:" line' + (q.type === 'calculation' ? ' with the worked solution' : '') + ').');
+      if (q.type === 'calculation') {
+        // Accuracy marks (A1, A2 …) belong to the final answer, not to the method.
+        var accuracy = q.steps.filter(function (st) { return /^\s*(?:A\d+\b|A\s*marks?\b|accuracy\b)/i.test(st.text); });
+        if (accuracy.length) {
+          q.steps = q.steps.filter(function (st) { return accuracy.indexOf(st) < 0; });
+          q.accuracySteps = accuracy;
+        }
+        q.stepsTotal = q.steps.reduce(function (t, x) { return t + x.marks; }, 0);
+        q.answerMarks = Math.round((q.max - q.stepsTotal) * 100) / 100;
+        if (q.answerMarks < 0) errors.push(q.label + ': the step marks (' + q.stepsTotal + ') add up to more than the maximum (' + q.max + ').');
+        if (!q.answers.length) warnings.push(q.label + ': no "Final answer:" — the final answer will be judged by the agents only, without the independent check.');
+        if (!q.steps.length) warnings.push(q.label + ': no "Steps:" — all ' + q.max + ' marks go to the final answer; add method steps to give method marks.');
+      } else if (!q.keywordGroups.length) warnings.push(q.label + ': no keyword groups — the score will use similarity only.');
       questions.push(q);
     }
 
@@ -77,7 +183,14 @@
           max: h[2] ? parseFloat(h[2]) : (h[3] ? parseFloat(h[3]) : 0),
           title: (h[4] || '').trim(),
           model: '',
-          keywordGroups: []
+          keywordGroups: [],
+          type: 'prose',
+          finalAnswer: '',
+          answers: [],
+          tolerance: parseTolerance(''),
+          toleranceText: '',
+          units: '',
+          steps: []
         };
         mode = null;
         if (questions.some(function (x) { return x.id === q.id; })) errors.push('Line ' + (idx + 1) + ': question ' + q.label + ' is defined twice.');
@@ -97,6 +210,25 @@
         } else if (key === 'title') {
           q.title = val;
           mode = null;
+        } else if (key === 'type') {
+          q.type = /calc|math|stat|numer|formula|comput/i.test(val) ? 'calculation' : 'prose';
+          mode = null;
+        } else if (key.indexOf('final answer') === 0) {
+          q.type = 'calculation';
+          q.finalAnswer = val;
+          q.answers = parseExpectedAnswers(val);
+          mode = null;
+        } else if (key === 'tolerance') {
+          q.toleranceText = val;
+          q.tolerance = parseTolerance(val);
+          mode = null;
+        } else if (key === 'unit' || key === 'units') {
+          q.units = val;
+          mode = null;
+        } else if (key === 'step' || key === 'steps' || key.indexOf('method') === 0) {
+          q.type = 'calculation';
+          mode = 'steps';
+          if (val) addStep(q, val);
         } else if (key.indexOf('key') === 0) {
           mode = 'keywords';
           if (val) val.split(';').forEach(function (g) { g = splitGroup(g); if (g.length) q.keywordGroups.push(g); });
@@ -106,14 +238,16 @@
         }
         return;
       }
-      if (mode === 'keywords') {
+      if (mode === 'steps') {
+        if (line.trim()) addStep(q, line);
+      } else if (mode === 'keywords') {
         var m = line.match(/^\s*(?:[-*•]|\d+[.)])?\s*(.*)$/);
         var g = splitGroup(m ? m[1] : line);
         if (g.length) q.keywordGroups.push(g);
       } else if (mode === 'model') {
         q.model += line + '\n';
       } else if (line.trim()) {
-        warnings.push('Line ' + (idx + 1) + ' ignored (expected "Model:", "Keywords:" or "Max:").');
+        warnings.push('Line ' + (idx + 1) + ' ignored (expected "Model:", "Keywords:", "Steps:", "Final answer:" or "Max:").');
       }
     });
     finish();
@@ -427,7 +561,17 @@
     var out = header ? [header, ''] : [];
     (rubric.questions || []).forEach(function (q) {
       out.push('Q' + q.id + ' [' + (+q.max || 0) + ']' + (q.title ? ' ' + q.title.replace(/\s+/g, ' ').trim() : ''));
+      if (q.type === 'calculation') out.push('Type: calculation');
       out.push('Model: ' + String(q.model || '').replace(/\s+/g, ' ').trim());
+      if (q.type === 'calculation') {
+        if (q.finalAnswer) out.push('Final answer: ' + q.finalAnswer);
+        if (q.toleranceText) out.push('Tolerance: ' + q.toleranceText);
+        if (q.units) out.push('Units: ' + q.units);
+        if (q.steps && q.steps.length) {
+          out.push('Steps:');
+          q.steps.forEach(function (st) { out.push('- [' + st.marks + '] ' + String(st.text).replace(/\s+/g, ' ').trim()); });
+        }
+      }
       if (q.keywordGroups && q.keywordGroups.length) {
         out.push('Keywords:');
         q.keywordGroups.forEach(function (g) {
@@ -569,6 +713,12 @@
     rubricVocabulary: rubricVocabulary,
     segmentAnswers: segmentAnswers,
     threePartScore: threePartScore,
+    parseNumber: parseNumber,
+    parseTolerance: parseTolerance,
+    parseExpectedAnswers: parseExpectedAnswers,
+    numbersMatch: numbersMatch,
+    extractFinalNumbers: extractFinalNumbers,
+    checkFinalAnswers: checkFinalAnswers,
     serializeRubric: serializeRubric,
     applySuggestion: applySuggestion,
     answerSimilarity: answerSimilarity,
