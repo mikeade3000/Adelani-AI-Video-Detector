@@ -27,6 +27,46 @@ Both versions use the same game files. The page detects automatically which vers
 The site must be opened over `http(s)://`, not by double-clicking `index.html`. To try it on your own computer:
 `cd sql-quest && python3 -m http.server 8000`, then open http://localhost:8000.
 
+**On GitHub Pages:** this repository already publishes its `main` branch with GitHub Pages, so once the game is on
+`main` it is live at **https://mikeade3000.github.io/Adelani-AI-Video-Detector/sql-quest/**. Nothing else to set up.
+
+---
+
+## 2a. Free online server version: Render + Neon
+
+This puts the full server version online at no cost: **Neon** provides the PostgreSQL database (its free plan does
+not expire) and **Render** runs the Node.js server. The repository's `render.yaml` file tells Render how to build and
+run it. Render reads that file from the repository's `main` branch.
+
+**Step 1: create the database (Neon)**
+1. Sign up at [neon.com](https://neon.com) (Free plan) and create a project, for example `sql-quest`.
+2. On the project dashboard, open the connection details (**Connect**) and copy the **connection string**. Choose
+   the direct connection rather than the pooled one if Neon offers both (labels may differ slightly). It looks like
+   `postgresql://user:password@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require`.
+
+**Step 2: create the web service (Render)**
+1. Sign up at [render.com](https://render.com) with your GitHub account.
+2. Click **New → Blueprint**, choose the repository **Adelani-AI-Video-Detector**, and click **Connect**.
+   Render finds `render.yaml` and proposes one free web service called `sql-quest`.
+3. Render asks for two values:
+   - **DATABASE_URL**: paste the Neon connection string from step 1.
+   - **ADMIN_PASSWORD**: choose a strong password for the first admin account (username `admin`).
+4. Click **Apply**. The first build takes a few minutes. When it shows **Live**, open the address Render gives you,
+   something like `https://sql-quest-xxxx.onrender.com`.
+5. Log in as `admin` with your password, and follow the [Administrator Guide](ADMIN-GUIDE.md), section 2.
+
+**Want the demo accounts and sample class data, for example for a presentation?** Before the first deploy, set
+`SEED_DEMO` to `true` in the Render service's **Environment** tab. Demo data is only loaded into an empty database.
+For real use, start with an empty database instead.
+
+**Good to know**
+- Free web services may be paused when nobody is using them, so the first visit after a quiet period can be slow.
+  Check Render's current free-plan terms; a paid instance avoids this.
+- Keep **one** instance of the service (see section 7).
+- Updates: every push to `main` makes Render rebuild and restart automatically. Data is kept in Neon.
+- Back up the Neon database from time to time (section 6, with the Neon connection string as `DATABASE_URL`), or use
+  Admin → Settings → Export backup.
+
 ---
 
 ## 3. Server version with Docker (easiest)

@@ -1,0 +1,27 @@
+# Render Blueprint for the SQL Quest server (Node.js). Use with a free Neon PostgreSQL database.
+# Render reads this file from the repository's default branch. See docs/INSTALLATION-GUIDE.md, section 3a.
+services:
+  - type: web
+    name: sql-quest
+    runtime: node
+    plan: free
+    buildCommand: cd server && npm ci --omit=dev
+    startCommand: node server/src/index.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL        # paste the Neon connection string when Render asks
+        sync: false
+      - key: ADMIN_PASSWORD      # choose the first admin's password when Render asks
+        sync: false
+      - key: SEED_DEMO           # "true" loads demo accounts and sample data into an EMPTY database
+        value: "false"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: PGSSL
+        value: "true"
+      - key: SANDBOX_WORKERS     # the free plan has little memory; 2 sandboxes is plenty for a class
+        value: "2"
