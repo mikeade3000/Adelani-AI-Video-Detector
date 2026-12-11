@@ -3,6 +3,9 @@
 Administrators manage accounts and roles, decide which content is visible, configure badges and game rules, and look
 after backups. To install or update the platform itself, see the [Installation Guide](INSTALLATION-GUIDE.md).
 
+> **Your SQL Quest site:** https://sql-quest.mikeade3000.workers.dev  
+> **Video tutorial:** [admin.mp4](../tutorials/videos/admin.mp4) (3 min, with voice-over and subtitles) · [narration script](../tutorials/videos/admin-narration.md)
+
 ---
 
 ## 1. Roles
@@ -28,7 +31,8 @@ streak and badge count.
 
 ## 2. First steps on a new installation
 
-1. Log in with the admin username and password set during installation (`ADMIN_USERNAME` / `ADMIN_PASSWORD`).
+1. Log in with the admin username and password set during installation: on Cloudflare, username `admin` and the password
+   you typed for `npx wrangler secret put ADMIN_PASSWORD` (on the Node.js server: `ADMIN_USERNAME` / `ADMIN_PASSWORD`).
 2. Account menu → **Profile & settings** → **Change password**.
 3. **Settings**: check that **Show demo accounts on the login page** is off, and decide whether to **Allow students to sign up**.
 4. **Users** → **+ Create user** for each teacher (role *teacher*, with a temporary password they change at first login).
@@ -120,7 +124,8 @@ At the bottom of **Settings**:
   as admin, and import it. Passwords keep working and are upgraded to stronger hashing at each user's next login.
 - **Reset platform to demo data** only appears when the server allows it (`ALLOW_DEMO_RESET=true`). Never enable it on a live site.
 
-For a server, also back up the PostgreSQL database regularly (see the Installation Guide, section 6).
+On Cloudflare, use **Export backup** regularly, for example weekly and before every update. On the Node.js server version,
+also back up the PostgreSQL database (Installation Guide, section 6).
 
 ---
 
@@ -145,6 +150,9 @@ server-side marking.
 |---|---|
 | "Too many attempts" at login | Wait 15 minutes. Repeated failed logins are blocked for that time. |
 | A user can't log in | Check they are **Enabled** in Users; reset their password. |
-| "Could not save your change" | The database could not be reached. Check that PostgreSQL is running; the change is kept and retried on the next save. |
-| Students see "The SQL Quest server is not responding" | The server process or database is down. Check the server logs (`docker compose logs app`). |
-| Locked out of every admin account | Someone with server access **stops the app** and runs `node server/scripts/reset-password.js <username> <new-password> --make-admin` with the same `DATABASE_URL`, then starts the app again (with Docker: `docker compose stop app`, then `docker compose run --rm app node server/scripts/reset-password.js admin NewPass123 --make-admin`, then `docker compose start app`). Prevent this by keeping two admin accounts. |
+| "Could not save your change" | Storage could not be written. Try again. On the Node.js version, check that PostgreSQL is running; the change is kept and retried on the next save. |
+| "This SQL Quest server is not set up yet" (Cloudflare) | Add the admin password: `npx wrangler secret put ADMIN_PASSWORD`. |
+| Students often see "Time limit exceeded" on ordinary queries (Cloudflare) | The free plan allows 10 ms of CPU per graded query. Consider the Workers Paid plan and raise `cpu_ms` in `cloudflare/grader/wrangler.jsonc` (see `cloudflare/README.md`). |
+| Students see "The SQL Quest server is not responding" | On Cloudflare, check the logs: Cloudflare dashboard → Workers & Pages → `sql-quest` → Logs, or run `npx wrangler tail` in the `cloudflare` folder. On the Node.js version: `docker compose logs app`. |
+| Wrong password for `admin`, or locked out of every admin account (Cloudflare) | In the `cloudflare` folder run `npx wrangler secret put RESET_ADMIN_PASSWORD` and type a new password. The site restarts and `admin` gets that password (applied once). Log in, then run `npx wrangler secret delete RESET_ADMIN_PASSWORD`. |
+| Locked out of every admin account (Node.js server) | Someone with server access **stops the app** and runs `node server/scripts/reset-password.js <username> <new-password> --make-admin` with the same `DATABASE_URL`, then starts the app again (with Docker: `docker compose stop app`, then `docker compose run --rm app node server/scripts/reset-password.js admin NewPass123 --make-admin`, then `docker compose start app`). Prevent this by keeping two admin accounts. |

@@ -3,6 +3,9 @@
 As a teacher you can create classes, give students a join code, assign worlds with due dates, form teams, follow
 progress with analytics, and write your own lessons and challenges.
 
+> **Your SQL Quest site:** https://sql-quest.mikeade3000.workers.dev  
+> **Video tutorial:** [teacher.mp4](../tutorials/videos/teacher.mp4) (3½ min, with voice-over and subtitles) · [narration script](../tutorials/videos/teacher-narration.md)
+
 ---
 
 ## 1. Your account
@@ -150,9 +153,10 @@ challenge or boss. Boss battles and practice don't put you on the leaderboard (o
 
 **A student can't open a world.** They must beat the previous boss. To skip that, assign the world with **Unlock this world now** ticked.
 
-**Can students cheat by looking at the page code?** On the **server** version, answers never reach the browser and every
-answer is marked on the server. On the browser-only version a determined student could find answers, so use the server
+**Can students cheat by looking at the page code?** On your school's site (the Cloudflare version) and the Node.js server
+version, answers never reach the browser and every answer is marked on the server. On the browser-only version a determined student could find answers, so use the server
 version for anything that counts towards grades.
 
-**Where is my data stored?** On the server version, in the school's PostgreSQL database. On the browser-only version,
+**Where is my data stored?** On your school's site, in Cloudflare's storage (a Durable Object with its own SQLite
+database). On the Node.js server version, in a PostgreSQL database. On the browser-only version,
 only in the browser you are using.

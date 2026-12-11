@@ -3,12 +3,15 @@
 SQL Quest teaches you databases by playing. You read a short **lesson**, try a **challenge**, get **instant feedback**,
 earn **XP** and **badges**, and unlock the next level. Each world ends with a timed **boss battle**.
 
+> **Your SQL Quest site:** https://sql-quest.mikeade3000.workers.dev  
+> **Video tutorial:** [student.mp4](../tutorials/videos/student.mp4) (6 min, with voice-over and subtitles) · [narration script](../tutorials/videos/student-narration.md)
+
 ---
 
 ## 1. Getting started
 
 ### Create your account
-1. Open the SQL Quest web address your teacher gave you.
+1. Open the SQL Quest web address your teacher gave you (for our school: https://sql-quest.mikeade3000.workers.dev).
 2. Click **Create a student account**.
 3. Fill in your **display name** (what classmates see), a **username** (3–24 letters or numbers) and a **password** (at least 6 characters).
 4. Type the **class join code** from your teacher, for example `DBQ-201`. You can skip this and join later.
@@ -118,6 +121,7 @@ After you submit, a message tells you what's wrong, for example:
 | *Right rows, wrong order* | Your `ORDER BY` column, or ASC/DESC. |
 | *no such column: Lagos* | Text needs single quotes: `'Lagos'`. |
 | *different number of columns* | Return exactly the columns asked for, no more and no fewer. |
+| *Recursive queries are not allowed*, *Too many tables in one query* | The sandbox refuses queries that could run for a very long time. No challenge needs them; simplify your query. |
 
 You also see **Expected: N row(s) with M column(s)** so you know what to aim for.
 Row order doesn't matter unless the question asks you to sort.
@@ -242,10 +246,10 @@ Account menu (your avatar, top right) → **Profile & settings**:
 **My query works when I click Run, but Submit says it's wrong.** Run only shows your result. Compare it with the question:
 check the columns, the filter, the sort order and the number of rows.
 
-**"Blocked command".** Commands like `DROP TABLE` are not allowed in the sandbox. Use the statements the question asks for.
+**"Blocked command" or "not allowed in the sandbox".** Commands like `DROP TABLE`, recursive queries, and queries joining more than five tables are refused to keep the sandbox safe and fast. Use the statements the question asks for.
 
 **"Time limit exceeded".** Your query ran too long (often an endless loop or a JOIN with no ON). Simplify it.
 
-**My progress disappeared.** If your school runs the *browser-only* version, progress is saved only in the browser and
-device you used. Use the same device and browser, and don't clear browsing data. On the *server* version, progress is
-saved online and follows you to any device.
+**My progress disappeared.** On your school's site (https://sql-quest.mikeade3000.workers.dev), progress is saved online and follows you to any
+device. Check that you logged in with the same username. (Only the *browser-only* version, used for demos, saves progress
+in one browser.)
