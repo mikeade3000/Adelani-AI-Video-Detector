@@ -1,0 +1,184 @@
+1
+00:00:00,000 --> 00:00:02,094
+Welcome to SQL Quest for teachers.
+
+2
+00:00:02,094 --> 00:00:12,870
+In this tutorial, you will learn how to create a class, share its join code, set assignments, form teams, read your class analytics, and write your own lessons and challenges.
+
+3
+00:00:13,573 --> 00:00:16,328
+Teacher accounts are created by your administrator.
+
+4
+00:00:16,328 --> 00:00:19,191
+Log in with the username and password you were given.
+
+5
+00:00:19,191 --> 00:00:22,108
+You can change your password later, from your profile.
+
+6
+00:00:22,807 --> 00:00:32,629
+Your dashboard shows every class you teach, with its join code, number of students, average XP, pass rate, and the most common mistake in that class.
+
+7
+00:00:33,335 --> 00:00:37,493
+To create a class, click New class, type a name, and click Save.
+
+8
+00:00:37,493 --> 00:00:40,807
+SQL Quest creates a unique join code for the class.
+
+9
+00:00:41,507 --> 00:00:43,522
+Give this join code to your students.
+
+10
+00:00:43,522 --> 00:00:47,496
+They type it when they create their account, or later on their home page.
+
+11
+00:00:47,496 --> 00:00:52,724
+Copy puts the code on your clipboard, and New code replaces it if it has been shared too widely.
+
+12
+00:00:53,431 --> 00:00:55,108
+Let's open an existing class.
+
+13
+00:00:55,108 --> 00:01:01,644
+The Students tab lists every student with their XP, level, progress, weak topics, and when they were last active.
+
+14
+00:01:01,644 --> 00:01:05,751
+Remove takes a student out of the class without deleting their account.
+
+15
+00:01:06,456 --> 00:01:10,723
+On the Assignments tab, choose a world, a due date, and a note for your students.
+
+16
+00:01:10,723 --> 00:01:15,202
+Tick Unlock this world now if they should start it before beating the earlier bosses.
+
+17
+00:01:15,202 --> 00:01:15,887
+Click Assign.
+
+18
+00:01:15,887 --> 00:01:20,628
+Students see the assignment on their home page, and you can see how many have finished it.
+
+19
+00:01:21,330 --> 00:01:24,904
+On the Teams tab, name the team and tick at least two students.
+
+20
+00:01:24,904 --> 00:01:27,798
+The first student you tick becomes the team leader.
+
+21
+00:01:27,798 --> 00:01:31,883
+Only the leader can submit team missions, and every member earns the XP.
+
+22
+00:01:31,883 --> 00:01:34,039
+You can change the leader at any time.
+
+23
+00:01:34,742 --> 00:01:37,254
+Analytics shows how your class is doing.
+
+24
+00:01:37,254 --> 00:01:44,037
+The summary gives the number of students, the average XP, the overall pass rate, and the number of attempts.
+
+25
+00:01:44,742 --> 00:01:52,927
+Most common errors groups every failed attempt by the mistake the auto grader found, such as a missing JOIN condition, or a missing WHERE filter.
+
+26
+00:01:52,927 --> 00:01:56,370
+Re-teach the top one or two at the start of your next lesson.
+
+27
+00:01:57,080 --> 00:02:00,406
+Pass rate by world shows where the class meets difficulty.
+
+28
+00:02:00,406 --> 00:02:07,001
+Time per level shows which topics take the longest, and Weakest topics lists the topics with the lowest pass rates.
+
+29
+00:02:07,708 --> 00:02:16,090
+At the bottom, Students who may need help lists the five students with the lowest pass rates, with their weak topics, so you can support them individually.
+
+30
+00:02:16,794 --> 00:02:18,773
+You can write your own challenges.
+
+31
+00:02:18,773 --> 00:02:20,752
+Click Content, then New challenge.
+
+32
+00:02:20,752 --> 00:02:25,991
+Choose the type of challenge, the level where it should appear, a title, and the question.
+
+33
+00:02:30,756 --> 00:02:34,334
+For query challenges, you only write a correct model solution.
+
+34
+00:02:34,334 --> 00:02:40,509
+The grader runs it to find the expected answer, and accepts any student query that returns the same result.
+
+35
+00:02:40,509 --> 00:02:42,356
+Click Test solution to check it.
+
+36
+00:02:43,058 --> 00:02:48,402
+Set the XP, the par time for the speed bonus, the topic for analytics, and any hints.
+
+37
+00:02:48,402 --> 00:02:50,037
+Then click Save challenge.
+
+38
+00:02:50,037 --> 00:02:55,192
+Students see it as an optional bonus challenge, so it never blocks their progress.
+
+39
+00:02:55,894 --> 00:02:57,554
+You can also write lessons.
+
+40
+00:02:57,554 --> 00:03:02,964
+Choose the level, add a title and the lesson text, and use the live preview to check it.
+
+41
+00:03:02,964 --> 00:03:06,960
+Bold text, code, bullet points and code blocks are all supported.
+
+42
+00:03:07,659 --> 00:03:09,748
+Click Worlds to preview the whole game.
+
+43
+00:03:09,748 --> 00:03:15,642
+Staff accounts have every world unlocked, so you can try any challenge or boss battle before your students do.
+
+44
+00:03:16,343 --> 00:03:20,031
+If you need a reminder, open Help from the menu at the top right.
+
+45
+00:03:20,031 --> 00:03:22,584
+Thank you, and enjoy teaching with SQL Quest.
+
+46
+00:03:23,285 --> 00:03:26,931
+Your students learn by playing, and you see exactly where they need help.
+

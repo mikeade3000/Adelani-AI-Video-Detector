@@ -1,0 +1,124 @@
+1
+00:00:00,000 --> 00:00:02,433
+Welcome to SQL Quest for administrators.
+
+2
+00:00:02,433 --> 00:00:13,323
+In this tutorial, you will learn how to secure your account, create teacher accounts, manage users and roles, control content and badges, configure the platform, and keep backups.
+
+3
+00:00:14,029 --> 00:00:18,428
+Log in with the administrator account created when the platform was installed.
+
+4
+00:00:18,428 --> 00:00:22,546
+The administrator is the highest role, with full control of the platform.
+
+5
+00:00:23,245 --> 00:00:25,582
+Your first job is to change the password.
+
+6
+00:00:25,582 --> 00:00:33,677
+Open the menu at the top right, choose Profile and settings, enter your current password and a new strong password, and click Update password.
+
+7
+00:00:34,378 --> 00:00:43,167
+The overview shows the number of students, teachers and classes, how many users were active today, quick links to every admin tool, and the latest activity.
+
+8
+00:00:43,871 --> 00:00:46,458
+Users lists every account on the platform.
+
+9
+00:00:46,458 --> 00:00:49,845
+You can search by name or username, and filter by role.
+
+10
+00:00:53,576 --> 00:00:55,647
+To add a teacher, click Create user.
+
+11
+00:00:55,647 --> 00:01:01,344
+Fill in their name, a username and a temporary password, choose the teacher role, and click Create.
+
+12
+00:01:01,344 --> 00:01:06,523
+Give them their login details, and ask them to change the password when they first log in.
+
+13
+00:01:07,222 --> 00:01:10,511
+To change someone's role, use the Role menu on their row.
+
+14
+00:01:10,511 --> 00:01:14,549
+Reset password sets a new password and signs that user out everywhere.
+
+15
+00:01:14,549 --> 00:01:20,146
+Disable stops an account from logging in while keeping all its data, and Enable turns it back on.
+
+16
+00:01:20,146 --> 00:01:24,877
+Delete removes an account permanently, so export a backup first if you are unsure.
+
+17
+00:01:25,588 --> 00:01:30,259
+Content lists every challenge in every world, including the ones teachers have written.
+
+18
+00:01:30,259 --> 00:01:34,662
+Untick Visible to hide a challenge from students, and tick it again to publish it.
+
+19
+00:01:35,362 --> 00:01:40,936
+Badges lets you rename badges, change their icons and descriptions, and switch them on or off.
+
+20
+00:01:40,936 --> 00:01:48,407
+Click New badge to create a milestone badge that is awarded automatically, for example when a student reaches one thousand XP.
+
+21
+00:01:50,622 --> 00:02:02,035
+Settings controls the game rules: the number of lives, the hint cost, the speed and accuracy bonuses, the retry penalty, the XP for peer reviews, and the time allowed in boss battles.
+
+22
+00:02:02,739 --> 00:02:13,928
+Safety and access sets the query time limit, the commands that are always blocked in the sandbox, whether students may sign up on their own, and whether demo accounts appear on the login page.
+
+23
+00:02:13,928 --> 00:02:16,725
+On a real site, keep demo accounts switched off.
+
+24
+00:02:16,725 --> 00:02:18,182
+Then click Save settings.
+
+25
+00:02:18,889 --> 00:02:22,827
+At the bottom of Settings, Export backup downloads all of your data.
+
+26
+00:02:22,827 --> 00:02:28,271
+Do this regularly, and keep the file somewhere safe, because it contains personal information.
+
+27
+00:02:28,271 --> 00:02:32,788
+Import backup restores a backup file, and replaces everything on the platform.
+
+28
+00:02:33,497 --> 00:02:37,769
+Administrators can also use every teacher tool, and preview all worlds.
+
+29
+00:02:37,769 --> 00:02:42,462
+For a quick reminder of these steps, open Help from the menu at the top right.
+
+30
+00:02:42,462 --> 00:02:44,749
+Thank you for looking after SQL Quest.
+
+31
+00:02:45,454 --> 00:02:49,529
+Keep passwords strong, demo accounts off, and backups up to date.
+

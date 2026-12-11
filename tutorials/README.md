@@ -4,9 +4,9 @@ Three screen-recorded tutorials with a male voice-over, recorded from the real a
 
 | Video | Length | Covers |
 |---|---|---|
-| `videos/student.mp4` | ~8 min | Sign-up and join code, dashboard, world map, lessons, quiz and SQL challenges, Run vs Submit, feedback, lives, hints, drag and drop, boss battle, badges, leaderboard, peer review, team missions, profile |
-| `videos/teacher.mp4` | ~6 min | Dashboard, creating a class and join code, students, assignments, teams, every analytics panel, writing a challenge and a lesson, previewing worlds, Help |
-| `videos/admin.mp4` | ~5 min | Changing the admin password, overview, users (search, create a teacher, roles, reset, disable), content visibility, badges, settings, backups, Help |
+| `videos/student.mp4` | 6 min | Sign-up and join code, dashboard, world map, lessons, quiz and SQL challenges, Run vs Submit, feedback, lives, hints, drag and drop, boss battle, badges, leaderboard, peer review, team missions, profile |
+| `videos/teacher.mp4` | 3½ min | Dashboard, creating a class and join code, students, assignments, teams, every analytics panel, writing a challenge and a lesson, previewing worlds, Help |
+| `videos/admin.mp4` | 3 min | Changing the admin password, overview, users (search, create a teacher, roles, reset, disable), content visibility, badges, settings, backups, Help |
 
 Each video has English subtitles built in (switch them on in your player), plus a separate `.srt` file, and the full
 narration script (`*-narration.md`) with timings.
