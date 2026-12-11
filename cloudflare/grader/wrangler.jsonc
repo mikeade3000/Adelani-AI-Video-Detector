@@ -1,0 +1,13 @@
+{
+  // SQL Quest grader: a separate Worker with no public address. Deploy it BEFORE the main Worker.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "sql-quest-grader",
+  "main": "../src/grader-worker.js",
+  "compatibility_date": "2025-06-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // sql.js mentions these Node modules but never uses them on Cloudflare.
+  "alias": { "fs": "../src/empty.js", "path": "../src/empty.js", "crypto": "../src/empty.js" }
+  // On the Workers Paid plan you can give graded queries more room (the Free plan allows 10 ms of CPU):
+  // , "limits": { "cpu_ms": 1000 }
+}

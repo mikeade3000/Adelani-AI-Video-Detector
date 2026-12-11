@@ -1,6 +1,8 @@
 /* End-to-end API tests. They start a real server against a THROWAWAY PostgreSQL database.
  *   TEST_DATABASE_URL=postgres://user:pass@localhost:5432/sqlquest_test npm test
- * WARNING: the test database is wiped (DROP SCHEMA public CASCADE) before the run. */
+ * WARNING: the test database is wiped (DROP SCHEMA public CASCADE) before the run.
+ * Or test a server that is already running with FRESH demo data (for example the Cloudflare version under
+ * `wrangler dev` with SEED_DEMO=true):  TEST_BASE_URL=http://127.0.0.1:8787 npm test   (the restart test is skipped) */
 'use strict';
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -9,8 +11,9 @@ const path = require('path');
 const { Client } = require('pg');
 
 const DB = process.env.TEST_DATABASE_URL;
+const EXTERNAL = process.env.TEST_BASE_URL ? process.env.TEST_BASE_URL.replace(/\/$/, '') : null;
 const PORT = 3900 + Math.floor(Math.random() * 90);
-const BASE = 'http://127.0.0.1:' + PORT;
+const BASE = EXTERNAL || 'http://127.0.0.1:' + PORT;
 let proc;
 
 async function wipe() {
@@ -44,6 +47,7 @@ class Agent {
 }
 
 before(async () => {
+  if (EXTERNAL) return;
   if (!DB) throw new Error('Set TEST_DATABASE_URL to a throwaway database to run these tests.');
   await wipe(); await startServer();
 });
@@ -138,11 +142,11 @@ test('timeouts and blocked commands in the server sandbox', async () => {
   const a = new Agent(); await a.login('zainab', 'student123');
   const loop = await a.act('submit', { id: 'w1l2c1', answer: 'WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r) SELECT n, n FROM r;' });
   assert.equal(loop.body.result.pass, false);
-  assert.ok(['timeout', 'runtime'].includes(loop.body.result.category), loop.body.result.message);
+  assert.ok(['timeout', 'runtime', 'blocked'].includes(loop.body.result.category), loop.body.result.message);
   const drop = await a.act('submit', { id: 'w1l2c1', answer: 'DROP TABLE students;' });
   assert.equal(drop.body.result.category, 'blocked');
   const slow = await a.act('submit', { id: 'w1l2c1', answer: 'WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM r WHERE n < 500000000) SELECT count(*), 1 FROM r;' });
-  assert.equal(slow.body.result.category, 'timeout', slow.body.result.message);
+  assert.ok(['timeout', 'blocked'].includes(slow.body.result.category), slow.body.result.message); /* Cloudflare refuses it up front */
   const after = await a.act('submit', { id: 'w1l2c1', answer: 'SELECT name, city FROM students;' });
   assert.equal(after.body.result.pass, true, 'sandbox recovers after a killed query');
 });
@@ -232,7 +236,7 @@ test('admin: disable user revokes sessions; reset disabled by default', async ()
   assert.equal(exp.status, 200); assert.ok(exp.body.data.users.length >= 12);
 });
 
-test('data and sessions survive a server restart', async () => {
+test('data and sessions survive a server restart', { skip: EXTERNAL ? 'external server: restart it yourself to check' : false }, async () => {
   const a = new Agent(); await a.login('student', 'student123');
   const xp = (await a.state()).body.state.db.progress[(await a.state()).body.state.meId].xp;
   await stopServer(); await startServer();

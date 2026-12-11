@@ -6,7 +6,7 @@ This guide is for whoever puts SQL Quest online (an IT technician, lab administr
 
 | | **Server version** (recommended) | **Browser-only version** |
 |---|---|---|
-| What you upload | The whole repository, run with Node.js + PostgreSQL | Only the `sql-quest/` folder, to any static web host |
+| What you upload | The whole repository, run with Node.js + PostgreSQL (or on Cloudflare: section 2b) | Only the `sql-quest/` folder, to any static web host |
 | Where data is stored | Your PostgreSQL database | Each visitor's browser |
 | Students on several devices, one teacher dashboard | ✅ | ❌ each browser is separate |
 | Answers hidden and marking done on the server | ✅ cheat-resistant | ❌ answers are in the page code |
@@ -66,6 +66,29 @@ For real use, start with an empty database instead.
 - Updates: every push to `main` makes Render rebuild and restart automatically. Data is kept in Neon.
 - Back up the Neon database from time to time (section 6, with the Neon connection string as `DATABASE_URL`), or use
   Admin → Settings → Export backup.
+
+---
+
+## 2b. Server version on Cloudflare (Workers + Durable Objects)
+
+SQL Quest can run entirely on Cloudflare, with no other server or database:
+- **Workers Static Assets** serves the game;
+- a **Durable Object with built-in SQLite storage** holds all accounts and progress, in place of PostgreSQL;
+- a separate **grader Worker** marks the SQL.
+
+It has the same features and security as the Node.js version, and it works on Cloudflare's free plan.
+
+In short, from the repository's `cloudflare` folder on your computer (Node.js 18+ needed):
+
+```bash
+npm install
+npx wrangler login
+npm run deploy
+npx wrangler secret put ADMIN_PASSWORD
+```
+
+Then open the `https://sql-quest.<your-subdomain>.workers.dev` address that wrangler prints, and log in as `admin`.
+Full instructions, custom domains, free versus paid plan limits and local testing: **`cloudflare/README.md`**.
 
 ---
 

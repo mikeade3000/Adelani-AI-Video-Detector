@@ -1,0 +1,19 @@
+{
+  "name": "sql-quest-cloudflare",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SQL Quest on Cloudflare: Workers static assets + Durable Objects (SQLite) backend",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs && wrangler dev -c wrangler.jsonc -c grader/wrangler.jsonc",
+    "deploy": "node scripts/build.mjs && wrangler deploy -c grader/wrangler.jsonc && wrangler deploy -c wrangler.jsonc",
+    "test:guard": "node --test test/guard.test.mjs"
+  },
+  "dependencies": {
+    "sql.js": "1.10.3"
+  },
+  "devDependencies": {
+    "wrangler": "4.20.0"
+  }
+}

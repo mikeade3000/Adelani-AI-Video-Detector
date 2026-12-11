@@ -1,0 +1,36 @@
+{
+  // SQL Quest on Cloudflare: Workers Static Assets (frontend) + a Durable Object with SQLite storage (backend)
+  // + a separate grader Worker. Deploy with:  npm run deploy
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sql-quest",
+  "main": "src/worker.js",
+  "compatibility_date": "2025-06-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "PLATFORM", "class_name": "Platform" }
+    ]
+  },
+  // The grader is a separate Worker (grader/wrangler.jsonc), reached through this service binding.
+  "services": [
+    { "binding": "GRADER", "service": "sql-quest-grader" }
+  ],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Platform"] }
+  ],
+  // sql.js mentions these Node modules but never uses them on Cloudflare.
+  "alias": { "fs": "./src/empty.js", "path": "./src/empty.js", "crypto": "./src/empty.js" },
+  "vars": {
+    "ADMIN_USERNAME": "admin",
+    // "true" loads demo accounts and sample class data into an EMPTY database (presentations only).
+    "SEED_DEMO": "false",
+    // "true" shows the admin "Reset platform to demo data" button. Never on a live site.
+    "ALLOW_DEMO_RESET": "false"
+  },
+  // ADMIN_PASSWORD is a secret:  npx wrangler secret put ADMIN_PASSWORD
+  "observability": { "enabled": true }
+}

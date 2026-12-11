@@ -189,6 +189,7 @@ SQ.Grader = (function () {
     return Promise.all([expected(ch), SQ.Sandbox.run(sql, { check: ch.check, maxRows: 5000 })]).then(function (rr) {
       var exp = rr[0], got = rr[1];
       if (got.timeout) return { pass: false, category: 'timeout', message: got.error };
+      if (got.blocked) return { pass: false, category: 'blocked', message: got.error };
       if (got.error) { var ce = classifyError(got.error); return { pass: false, category: ce[0], message: ce[1] }; }
       var cmp;
       if (ch.check) {
