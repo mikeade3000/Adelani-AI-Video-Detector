@@ -20,6 +20,8 @@ const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(b
 });
 const tokenHash = (t) => SQ.sha256('sq-session:' + t);
 const log = (...a) => console.log(new Date().toISOString(), ...a);
+/* Secrets may arrive with stray spaces or line breaks (e.g. pasted on Windows): ignore them at both ends. */
+const secretValue = (v) => (typeof v === 'string' ? v.replace(/^[\s\uFEFF]+|\s+$/g, '') : '');
 
 export class Platform extends DurableObject {
   constructor(ctx, env) {
@@ -70,10 +72,10 @@ export class Platform extends DurableObject {
         const pre = await this.prepare('resetPlatform', {}, null);
         SQ.Actions.seedDemo(this.ctxFor(null, pre, {}));
         log('Seeded DEMO data. Demo logins: admin/admin123, teacher/teacher123, student/student123 — not for production.');
-      } else if (this.env.ADMIN_PASSWORD && String(this.env.ADMIN_PASSWORD).length >= 6) {
+      } else if (secretValue(this.env.ADMIN_PASSWORD).length >= 6) {
         const S = SQ.Store, salt = randomHex(16);
-        const u = { id: S.uid('u'), username: String(this.env.ADMIN_USERNAME || 'admin').toLowerCase(), displayName: 'Administrator', role: 'admin',
-          salt, passHash: await pbkdf2(String(this.env.ADMIN_PASSWORD), salt), classId: null, active: true, createdAt: Date.now(), avatar: '🛡️' };
+        const u = { id: S.uid('u'), username: this.adminUsername(), displayName: 'Administrator', role: 'admin',
+          salt, passHash: await pbkdf2(secretValue(this.env.ADMIN_PASSWORD), salt), classId: null, active: true, createdAt: Date.now(), avatar: '🛡️' };
         S.raw().users.push(u); S.raw().progress[u.id] = S.newProgress();
         S.settings().showDemoAccounts = false;
         log('Created admin account "' + u.username + '".');
@@ -84,7 +86,33 @@ export class Platform extends DurableObject {
       }
       this.storageLayer.save(SQ.Store.raw());
     }
+    await this.applyAdminReset();
     for (const s of this.storageLayer.loadSessions()) this.sessions.set(s.token_hash, { userId: s.user_id, exp: s.expires_at });
+  }
+
+  adminUsername() { return String(this.env.ADMIN_USERNAME || 'admin').trim().toLowerCase(); }
+
+  /* Emergency admin password reset: set the RESET_ADMIN_PASSWORD secret. When the platform next starts it sets that
+   * password on the admin account (re-enabling it and making it an admin), ONCE per distinct value — so the password can
+   * still be changed in the game afterwards. Delete the secret when done. */
+  async applyAdminReset() {
+    const pw = secretValue(this.env.RESET_ADMIN_PASSWORD);
+    if (!pw) return;
+    if (pw.length < 6) { log('RESET_ADMIN_PASSWORD ignored: it must have at least 6 characters.'); return; }
+    const done = this.storageLayer.getMeta('admin_reset');
+    if (done && done.salt && (await pbkdf2(pw, done.salt)) === done.hash) return; /* this value was already applied */
+    const S = SQ.Store, username = this.adminUsername(), salt = randomHex(16), passHash = await pbkdf2(pw, salt);
+    let u = S.raw().users.find((x) => x.username === username);
+    if (u) Object.assign(u, { salt, passHash, role: 'admin', active: true });
+    else {
+      u = { id: S.uid('u'), username, displayName: 'Administrator', role: 'admin', salt, passHash, classId: null, active: true, createdAt: Date.now(), avatar: '🛡️' };
+      S.raw().users.push(u); S.raw().progress[u.id] = S.newProgress();
+    }
+    this.storageLayer.save(S.raw());
+    this.storageLayer.deleteUserSessions(u.id);
+    const markSalt = randomHex(16);
+    this.storageLayer.setMeta('admin_reset', { salt: markSalt, hash: await pbkdf2(pw, markSalt), at: Date.now() });
+    log('Admin password reset for "' + username + '" from RESET_ADMIN_PASSWORD. Delete that secret now: npx wrangler secret delete RESET_ADMIN_PASSWORD');
   }
 
   /* ───────── passwords: Web Crypto is asynchronous, the shared actions are not, so hashes are prepared first ───────── */

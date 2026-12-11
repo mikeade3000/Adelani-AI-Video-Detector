@@ -21,7 +21,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS hidden_content (challenge_id TEXT PRIMARY KEY)`,
   `CREATE TABLE IF NOT EXISTS drafts (key TEXT PRIMARY KEY, doc TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, doc TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)`
+  `CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`
 ];
 
 const J = (v) => JSON.stringify(v);
@@ -147,4 +148,8 @@ export class Storage {
   deleteSession(hash) { this.sql.exec('DELETE FROM sessions WHERE token_hash = ?', hash); }
   deleteUserSessions(userId) { this.sql.exec('DELETE FROM sessions WHERE user_id = ?', userId); }
   deleteAllSessions() { this.sql.exec('DELETE FROM sessions'); }
+
+  /* small internal records (e.g. which admin reset was applied) */
+  getMeta(key) { const r = this.sql.exec('SELECT value FROM meta WHERE key = ?', key).toArray()[0]; return r ? JSON.parse(r.value) : null; }
+  setMeta(key, value) { this.sql.exec('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value)); }
 }

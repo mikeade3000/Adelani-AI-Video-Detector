@@ -68,6 +68,23 @@ section 2: create teacher accounts, check the settings, and share the address wi
 > The demo accounts (`admin/admin123`, `teacher/teacher123`, `student/student123`, …) and a class with progress are
 > created in the empty database. Don't use demo data on a real site; the demo passwords are public.
 
+### "Wrong username or password" for admin, or locked out?
+The `ADMIN_PASSWORD` secret only creates the admin account the first time, so setting it again changes nothing. Instead:
+
+```bash
+npx wrangler secret put RESET_ADMIN_PASSWORD
+```
+
+Type the new password and press Enter. Cloudflare restarts the site, and the `admin` account gets that password (it is
+also re-enabled and made an admin). Each value is applied only **once**, so you can still change the password later in
+the game. Spaces or line breaks around the password are ignored. When you are back in, remove the secret:
+
+```bash
+npx wrangler secret delete RESET_ADMIN_PASSWORD
+```
+
+Repeated wrong logins lock that username for 15 minutes. A reset or restart clears the lock.
+
 ### Your own domain
 Cloudflare dashboard → **Workers & Pages** → `sql-quest` → **Settings** → **Domains & Routes** → **Add** → *Custom
 domain* (the domain must be on your Cloudflare account).
