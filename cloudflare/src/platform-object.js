@@ -88,6 +88,17 @@ export class Platform extends DurableObject {
     }
     await this.applyAdminReset();
     for (const s of this.storageLayer.loadSessions()) this.sessions.set(s.token_hash, { userId: s.user_id, exp: s.expires_at });
+    /* boss battles in progress survive Cloudflare unloading an idle object */
+    Object.assign(this.ephemeral, this.storageLayer.getMeta('battles') || {});
+  }
+
+  saveBattles() {
+    const now = Date.now();
+    for (const k of Object.keys(this.ephemeral)) {
+      const b = this.ephemeral[k];
+      if (!b || !b.start || now - b.start > ((b.limit || 600) + 120) * 1000) delete this.ephemeral[k];
+    }
+    try { this.storageLayer.setMeta('battles', this.ephemeral); } catch (e) { log('Could not save battles', e); }
   }
 
   adminUsername() { return String(this.env.ADMIN_USERNAME || 'admin').trim().toLowerCase(); }
@@ -226,10 +237,12 @@ export class Platform extends DurableObject {
       const status = e.status || 500;
       if (status >= 500) log('Action error', name, e && e.stack || e);
       try { this.storageLayer.save(SQ.Store.raw()); } catch (_) { /* nothing to save */ }
+      this.saveBattles();
       return json({ error: e.expose ? e.message : 'Something went wrong on the server.', state: view.build(userId, this.caps) }, status);
     }
     try {
       this.storageLayer.save(SQ.Store.raw());
+      this.saveBattles();
     } catch (e) {
       log('Save failed', name, e && e.stack || e);
       return json({ error: 'Could not save your change. Please try again.' }, 500);
