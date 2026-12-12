@@ -7,7 +7,7 @@ window.COURSE = {
   provider: 'Sales Skills Academy',          // change to your institution's name
   level: 'Certificate · Foundation level',
   tagline: 'Learn the professional sales skills employers want: understanding buyers, prospecting, rapport, discovery, presenting value, handling objections, closing and keeping customers for life. Delivered in short, engaging video units with real-life role-plays.',
-  presenter: { name: 'Amara', role: 'Your AI Sales Coach' },
+  presenter: { name: 'Baraka', role: 'Your AI Sales Coach' },
   outcomes: [
     'Explain what professional, ethical selling is and the role of a modern sales professional',
     'Map the customer buying journey and the motives behind buying decisions',
@@ -24,15 +24,17 @@ window.COURSE = {
     examQuestions: 20,        // questions drawn at random for the final exam
     shuffleOptions: true,     // shuffle answer options on each attempt
     wordsPerMinute: 140,      // used to estimate video length (each unit stays under 5 minutes)
-    // Female English voices, best first. The first one installed on the learner's device is used.
+    // Male English voices, best first. The first one installed on the learner's device is used.
+    voiceGender: 'male',
+    voicePitch: 0.98,
     preferredVoices: [
-      'Microsoft Sonia Online', 'Microsoft Libby Online', 'Microsoft Asilia Online', 'Microsoft Aria Online',
-      'Microsoft Jenny Online', 'Microsoft Emma Online', 'Google UK English Female', 'Serena', 'Kate',
-      'Martha', 'Stephanie', 'Samantha', 'Karen', 'Moira', 'Tessa', 'Microsoft Hazel', 'Microsoft Susan', 'Microsoft Zira',
+      'Microsoft Ryan Online', 'Microsoft Thomas Online', 'Microsoft Chilemba Online', 'Microsoft Andrew Online',
+      'Microsoft Guy Online', 'Microsoft Christopher Online', 'Microsoft Eric Online', 'Google UK English Male',
+      'Daniel', 'Arthur', 'Oliver', 'Fred', 'Alex', 'Microsoft George', 'Microsoft David', 'Microsoft Mark',
     ],
-    femaleVoiceHints: ['female', 'woman', 'sonia', 'libby', 'asilia', 'aria', 'jenny', 'emma', 'ava', 'michelle', 'natasha', 'clara',
-      'serena', 'kate', 'martha', 'stephanie', 'samantha', 'karen', 'moira', 'tessa', 'hazel', 'susan', 'zira', 'victoria', 'fiona',
-      'allison', 'joanna', 'salli', 'kimberly', 'amy', 'olivia', 'maisie', 'neerja', 'leah', 'imani', 'ezinne', 'luna', 'catherine'],
+    voiceHints: ['male', 'ryan', 'thomas', 'chilemba', 'andrew', 'guy', 'christopher', 'eric', 'brian', 'davis', 'roger',
+      'steffan', 'william', 'liam', 'connor', 'mitchell', 'prabhat', 'daniel', 'arthur', 'oliver', 'fred', 'alex', 'george',
+      'david', 'mark', 'james', 'ralph', 'tom', 'aaron', 'gordon', 'rishi', 'abeo', 'elimu'],
   },
   modules: [],
 };

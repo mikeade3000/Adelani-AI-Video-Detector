@@ -65,7 +65,7 @@
     $('#opText').textContent = p + '%';
   }
 
-  /* ---------------- Text-to-speech (female English voice) ---------------- */
+  /* ---------------- Text-to-speech (presenter voice, see settings.voiceGender) ---------------- */
   const TTS = {
     supported: 'speechSynthesis' in window,
     voices: [], voice: null, rate: parseFloat(localStorage.getItem('fsa-rate') || '1'),
@@ -74,14 +74,14 @@
       if (!this.supported) return;
       const pick = () => {
         this.voices = speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang));
-        const saved = localStorage.getItem('fsa-voice');
+        const saved = localStorage.getItem('fsa-voice-' + (S.voiceGender || 'f'));
         this.voice = this.voices.find((v) => v.name === saved) || this.best();
         document.dispatchEvent(new Event('voices'));
       };
       pick();
       speechSynthesis.onvoiceschanged = pick;
     },
-    isFemale(v) { return S.femaleVoiceHints.some((h) => v.name.toLowerCase().includes(h)); },
+    isFemale(v) { const n = v.name.toLowerCase(); if (S.voiceGender === 'male' && n.includes('female')) return false; return S.voiceHints.some((h) => n.includes(h)); },
     best() {
       for (const pref of S.preferredVoices) {
         const v = this.voices.find((x) => x.name.toLowerCase().includes(pref.toLowerCase()));
@@ -102,7 +102,7 @@
       }
       const u = new SpeechSynthesisUtterance(text);
       if (this.voice) { u.voice = this.voice; u.lang = this.voice.lang; } else u.lang = 'en-GB';
-      u.rate = this.rate; u.pitch = 1.04; u.volume = 1;
+      u.rate = this.rate; u.pitch = S.voicePitch || 1; u.volume = 1;
       u.onboundary = (e) => {
         if (tk !== this.token || (e.name && e.name !== 'word')) return;
         const w = text.slice(e.charIndex).match(/^\S+/);
@@ -300,7 +300,7 @@
     const fillVoices = () => {
       const sel = $('#voice'); if (!sel) return;
       if (!TTS.voices.length) { sel.innerHTML = '<option>Default voice</option>'; return; }
-      sel.innerHTML = TTS.sorted().map((v) => `<option value="${esc(v.name)}" ${TTS.voice && v.name === TTS.voice.name ? 'selected' : ''}>${TTS.isFemale(v) ? '♀ ' : ''}${esc(v.name)} (${v.lang})</option>`).join('');
+      sel.innerHTML = TTS.sorted().map((v) => `<option value="${esc(v.name)}" ${TTS.voice && v.name === TTS.voice.name ? 'selected' : ''}>${TTS.isFemale(v) ? (S.voiceGender === 'male' ? '♂ ' : '♀ ') : ''}${esc(v.name)} (${v.lang})</option>`).join('');
     };
     fillVoices();
     document.addEventListener('voices', fillVoices);
@@ -419,7 +419,7 @@
     $('#dots').onclick = (e) => { const b = e.target.closest('button'); if (b) go(+b.dataset.i); };
     $('#voice').onchange = (e) => {
       TTS.voice = TTS.voices.find((v) => v.name === e.target.value) || TTS.voice;
-      localStorage.setItem('fsa-voice', TTS.voice ? TTS.voice.name : '');
+      localStorage.setItem('fsa-voice-' + (S.voiceGender || 'f'), TTS.voice ? TTS.voice.name : '');
       if (st.playing) { TTS.stop(); speakFrom(st.si); }
     };
     $('#rate').onchange = (e) => {

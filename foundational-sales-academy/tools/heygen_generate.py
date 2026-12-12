@@ -6,8 +6,8 @@ then write videos/manifest.js so the course plays them instead of the built-in p
 Steps
   1. node tools/export-scripts.js                 # creates tools/scripts/all-scripts.json
   2. export HEYGEN_API_KEY=your_key
-  3. python3 tools/heygen_generate.py --list-avatars    # choose a female presenter avatar_id
-     python3 tools/heygen_generate.py --list-voices     # choose a female English voice_id
+  3. python3 tools/heygen_generate.py --list-avatars    # choose a male presenter avatar_id
+     python3 tools/heygen_generate.py --list-voices     # choose a male English voice_id
   4. python3 tools/heygen_generate.py --avatar-id <id> --voice-id <id> [--only m1u1]
 
   Photo presenter instead of a stock avatar: upload a head-and-shoulders photo

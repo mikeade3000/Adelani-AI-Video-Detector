@@ -3,8 +3,8 @@
 A complete, self-hostable e-learning programme for **Foundational Sales**:
 
 - **8 modules, 24 video units**, each **under 5 minutes** (about 2–3 minutes; 47 minutes of teaching in total)
-- A **presenter avatar ("Amara")** beside colourful **infographic slides**, as in a professional presentation
-- A **female English voice**, with lip-sync, captions, a transcript, and speed and voice controls
+- A **presenter avatar ("Baraka")** beside colourful **infographic slides**, as in a professional presentation
+- A **male English voice**, with lip-sync, captions, a transcript, and speed and voice controls
 - **Real-life animated role-play scenes** inside the videos: shop, office, phone call, café, market and video call
 - A **graded quiz after every unit** (5 questions, instant feedback, 70% pass mark, retakes allowed)
 - An **interactive branching simulation at the end of every module**, where the learner picks responses and a coach scores them
@@ -40,15 +40,16 @@ Then open http://localhost:8000. Opening `index.html` directly from disk also wo
 
 ## 2. The voice
 
-The built-in presenter speaks through the browser's speech engine (Web Speech API) and automatically picks the best **female English voice** installed. The preference order is set in `js/content/course.js` → `settings.preferredVoices`:
+The built-in presenter speaks through the browser's speech engine (Web Speech API) and automatically picks the best **male English voice** installed. The preference order is set in `js/content/course.js` → `settings.preferredVoices`:
 
-- **Microsoft Edge** has the most natural female voices: *Sonia (UK)*, *Libby (UK)*, *Asilia (Kenya)*, *Aria* and *Jenny*. Recommend Edge to your learners.
-- **Chrome** uses *Google UK English Female*. **Safari, iPhone and Mac** use *Serena*, *Kate*, *Martha* or *Samantha*.
-- Learners can switch voice and speed from the player bar. Female voices are marked ♀.
+- **Microsoft Edge** has the most natural male voices: *Ryan (UK)*, *Thomas (UK)*, *Chilemba (Kenya)*, *Andrew* and *Guy*. Recommend Edge to your learners.
+- **Chrome** uses *Google UK English Male*. **Safari, iPhone and Mac** use *Daniel*, *Arthur* or *Oliver*.
+- Learners can switch voice and speed from the player bar. Male voices are marked ♂.
+- To switch back to a female voice, set `voiceGender`, `preferredVoices` and `voiceHints` in `course.js`.
 
 ## 3. Upgrading to a real human video avatar (recommended for production)
 
-The built-in presenter is an animated illustration: a Black woman in a black blazer and black top against a plain light background, framed head-and-shoulders. For a **photorealistic human presenter**, render the narration with an AI avatar service. The course then plays those clips automatically instead of the built-in presenter, keeping the slides, scenes, captions and quizzes in sync.
+The built-in presenter is an animated comic-style illustration: a Black man with glasses, a white shirt and tie, a waistcoat and a tan trench coat. For a **photorealistic human presenter**, render the narration with an AI avatar service. The course then plays those clips automatically instead of the built-in presenter, keeping the slides, scenes, captions and quizzes in sync.
 
 1. Export the narration scripts (120 clips, one per slide):
    ```bash
@@ -66,7 +67,7 @@ The built-in presenter is an animated illustration: a Black woman in a black bla
    python3 tools/heygen_generate.py --list-voices
    ```
    ```bash
-   python3 tools/heygen_generate.py --avatar-id <female_avatar_id> --voice-id <female_english_voice_id>
+   python3 tools/heygen_generate.py --avatar-id <male_avatar_id> --voice-id <male_english_voice_id>
    ```
    Clips download to `videos/` and `videos/manifest.js` is updated. Use `--only m1u1` to test one unit first.
    **Using a photo of a real presenter:** upload a head-and-shoulders photo to HeyGen as a Photo Avatar (talking photo). It should be a plain light background and a dark blazer, matching the built-in presenter's style. Use a photo you have the rights to, such as a consenting staff member or a licensed stock image. Then:
@@ -74,9 +75,9 @@ The built-in presenter is an animated illustration: a Black woman in a black bla
    python3 tools/heygen_generate.py --list-talking-photos
    ```
    ```bash
-   python3 tools/heygen_generate.py --talking-photo-id <id> --voice-id <female_english_voice_id>
+   python3 tools/heygen_generate.py --talking-photo-id <id> --voice-id <male_english_voice_id>
    ```
-3. **Synthesia, D-ID, Colossyan or any other tool (manual):** paste each script, choose a female presenter with a portrait (9:16) frame, and save each clip as `videos/<clip_id>.mp4` (for example `videos/m1u1-s1.mp4`). Then run:
+3. **Synthesia, D-ID, Colossyan or any other tool (manual):** paste each script, choose a male presenter with a portrait (9:16) frame, and save each clip as `videos/<clip_id>.mp4` (for example `videos/m1u1-s1.mp4`). Then run:
    ```bash
    python3 tools/heygen_generate.py --manifest-only
    ```

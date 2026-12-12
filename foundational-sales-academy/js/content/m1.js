@@ -17,7 +17,7 @@ COURSE.modules.push({
         {
           type: 'title', icon: '🤝', title: 'What Selling Really Is',
           text: 'Selling is helping people make good decisions that solve real problems.',
-          say: 'Hello and welcome to the Foundational Sales Programme. I am Amara, and I will be your sales coach throughout this course. In this first unit we answer a simple question: what is selling, really? By the end, you will see selling not as pushing products, but as helping people make good decisions that solve real problems.'
+          say: 'Hello and welcome to the Foundational Sales Programme. I am Baraka, and I will be your sales coach throughout this course. In this first unit we answer a simple question: what is selling, really? By the end, you will see selling not as pushing products, but as helping people make good decisions that solve real problems.'
         },
         {
           type: 'cycle', title: 'Selling is a value exchange', hub: 'Value exchange',

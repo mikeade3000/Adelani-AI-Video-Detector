@@ -1,11 +1,11 @@
 /* =====================================================================
-   Presenter avatar ("Amara") — an animated, lip-synced SVG presenter.
+   Presenter avatar ("Baraka") — an animated, lip-synced SVG presenter.
    Used whenever no recorded human-avatar video clip exists for a slide.
    Exposes window.Presenter
    ===================================================================== */
 (function () {
   const SVG = `
-<svg viewBox="0 0 400 500" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMax meet" role="img" aria-label="Course presenter Amara">
+<svg viewBox="0 0 400 500" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMax meet" role="img" aria-label="Course presenter Baraka">
   <style>
     .ink{stroke:#160c07;stroke-width:3.2;stroke-linejoin:round;stroke-linecap:round}
     .ink2{stroke:#160c07;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;fill:none}
@@ -17,46 +17,56 @@
 
   <g class="p-body"><g transform="translate(200 -121) scale(1.08 1.242) translate(-200 0)">
     <!-- neck with hard cel shadow under the jaw -->
-    <path class="ink nss" d="M176 286 L174 374 Q200 394 226 374 L224 286 Z" fill="#6b3d22"/>
-    <path d="M176 288 L224 288 L224 326 Q200 342 176 322 Z" fill="#45230f"/>
-    <!-- blazer -->
-    <path class="ink nss" d="M8 500 C16 418 88 382 200 376 C312 382 384 418 392 500 Z" fill="#26282f"/>
-    <path d="M8 500 C14 440 50 408 96 394 L140 500 Z" fill="#17181d"/>
-    <path d="M300 420 C340 432 372 456 386 500 L330 500 Z" fill="#33363f"/>
-    <!-- white shirt and collar -->
-    <path class="ink nss" d="M164 382 L200 470 L236 382 Q200 398 164 382 Z" fill="#ecebe5"/>
-    <path d="M200 470 L190 446 L200 420 L210 446 Z" fill="#cfcec7"/>
-    <path class="ink nss" d="M166 378 L200 404 L184 424 L158 392 Z" fill="#f7f6f1"/>
-    <path class="ink nss" d="M234 378 L200 404 L216 424 L242 392 Z" fill="#f7f6f1"/>
-    <!-- notched lapels -->
-    <path class="ink nss" d="M156 382 L110 400 L134 438 L118 452 L174 500 L194 500 L158 420 Z" fill="#30333b"/>
-    <path class="ink nss" d="M244 382 L290 400 L266 438 L282 452 L226 500 L206 500 L242 420 Z" fill="#30333b"/>
-    <path class="ink2 nss" d="M62 470 Q72 440 98 424 M338 470 Q328 440 302 424 M120 470 L132 500 M276 476 L268 500"/>
-    <circle class="ink nss" cx="200" cy="488" r="4" fill="#9aa0aa"/>
+    <path class="ink nss" d="M172 286 L170 374 Q200 396 230 374 L228 286 Z" fill="#6b3d22"/>
+    <path d="M172 288 L228 288 L228 330 Q200 346 172 326 Z" fill="#45230f"/>
+    <!-- tan trench coat -->
+    <path class="ink nss" d="M8 500 C16 418 88 382 200 376 C312 382 384 418 392 500 Z" fill="#b08a5e"/>
+    <path d="M8 500 C14 440 50 408 96 394 L140 500 Z" fill="#8a6a44"/>
+    <path d="M300 420 C340 432 372 456 386 500 L330 500 Z" fill="#c9a273"/>
+    <!-- dark waistcoat -->
+    <path class="ink nss" d="M146 384 L170 500 L230 500 L254 384 Q200 400 146 384 Z" fill="#2b2e35"/>
+    <path d="M146 384 L170 500 L186 500 L162 392 Z" fill="#1c1e23"/>
+    <!-- white shirt, collar and tie -->
+    <path class="ink nss" d="M164 382 L200 452 L236 382 Q200 398 164 382 Z" fill="#ecebe5"/>
+    <path class="ink nss" d="M195 414 L205 414 L211 452 L200 462 L189 452 Z" fill="#6b4426"/>
+    <path d="M192 428 L208 420 M191 442 L209 432 M193 455 L208 446" stroke="#c9a273" stroke-width="3" stroke-linecap="round"/>
+    <path class="ink nss" d="M191 400 L209 400 L205 415 L195 415 Z" fill="#7a4e2c"/>
+    <path class="ink nss" d="M166 378 L196 400 L184 424 L158 392 Z" fill="#f7f6f1"/>
+    <path class="ink nss" d="M234 378 L204 400 L216 424 L242 392 Z" fill="#f7f6f1"/>
+    <circle class="ink nss" cx="200" cy="474" r="3.5" fill="#9aa0aa"/><circle class="ink nss" cx="200" cy="492" r="3.5" fill="#9aa0aa"/>
+    <!-- coat collar and wide lapels -->
+    <path class="ink nss" d="M152 384 L156 346 Q172 356 176 378 Z" fill="#c19a6b"/>
+    <path class="ink nss" d="M248 384 L244 346 Q228 356 224 378 Z" fill="#a98256"/>
+    <path class="ink nss" d="M150 382 L94 400 L120 448 L100 464 L150 500 L172 500 L154 430 Z" fill="#c19a6b"/>
+    <path class="ink nss" d="M250 382 L306 400 L280 448 L300 464 L250 500 L228 500 L246 430 Z" fill="#a98256"/>
+    <path class="ink2 nss" d="M60 470 Q70 440 96 424 M340 470 Q330 440 304 424 M116 476 L126 500 M284 476 L274 500"/>
   </g></g>
 
   <g class="p-head">
-    <!-- short hair (back) -->
-    <ellipse class="ink" cx="200" cy="176" rx="90" ry="94" fill="#1c120d"/>
-    <!-- ears + earrings -->
-    <path class="ink" d="M126 198 C110 196 110 232 126 234 Z" fill="#5c321b"/>
-    <path class="ink" d="M274 198 C290 196 290 232 274 234 Z" fill="#6b3d22"/>
-    <path d="M123 234 L123 242" stroke="#cfd5dd" stroke-width="1.8"/><circle class="ink2" cx="123" cy="246" r="3.8" fill="#e8ecf2"/>
-    <path d="M277 234 L277 242" stroke="#cfd5dd" stroke-width="1.8"/><circle class="ink2" cx="277" cy="246" r="3.8" fill="#e8ecf2"/>
-    <!-- face: flat base + hard-edged cel shadow (light from the right) -->
-    <path d="M125 188 C125 120 275 120 275 188 C275 258 246 304 200 308 C154 304 125 258 125 188 Z" fill="#6b3d22"/>
-    <path d="M127 190 C127 252 154 298 198 307 C174 292 160 264 158 232 C156 210 150 198 142 186 Z" fill="#4a2614"/>
+    <!-- short tapered hair (back) -->
+    <ellipse class="ink" cx="200" cy="178" rx="86" ry="88" fill="#1a110c"/>
+    <!-- ears -->
+    <path class="ink" d="M126 196 C108 194 108 234 126 236 Z" fill="#5c321b"/>
+    <path class="ink" d="M274 196 C292 194 292 234 274 236 Z" fill="#6b3d22"/>
+    <path class="ink2" d="M121 206 Q115 215 121 226 M279 206 Q285 215 279 226"/>
+    <!-- face: squarer jaw, flat base + hard cel shadow (light from the right) -->
+    <path d="M124 186 C124 118 276 118 276 186 C276 250 258 296 222 308 Q200 314 178 308 C142 296 124 250 124 186 Z" fill="#6b3d22"/>
+    <path d="M126 188 C126 250 144 294 182 308 Q192 311 198 311 C172 292 160 262 158 230 C156 208 150 196 142 184 Z" fill="#4a2614"/>
     <path d="M246 150 C262 170 266 196 262 226 C270 210 272 186 266 168 Z" fill="#8a5434"/>
-    <path d="M232 238 C244 236 254 232 258 226 C256 242 248 252 236 254 Z" fill="#8a5434"/>
-    <path class="ink" d="M125 188 C125 120 275 120 275 188 C275 258 246 304 200 308 C154 304 125 258 125 188 Z" fill="none"/>
-    <!-- short side-swept fringe in chunky locks -->
-    <path class="ink" d="M120 198 C108 118 160 80 206 82 C258 84 296 122 281 198 C277 170 270 150 258 138 C246 150 226 150 210 142 C200 152 186 150 178 128 C162 146 140 164 127 198 Z" fill="#1c120d"/>
-    <path d="M178 128 C196 116 226 110 252 124 M188 102 C214 94 246 102 268 126 M150 118 C160 102 178 92 200 90 M226 92 C246 96 264 108 276 128" stroke="#5a3d2e" stroke-width="3" fill="none" stroke-linecap="round"/>
-    <path d="M196 98 C214 94 232 98 246 108" stroke="#8a6650" stroke-width="2" fill="none" stroke-linecap="round" opacity=".8"/>
-    <path class="ink2" d="M210 142 C214 128 228 118 240 116 M178 128 C172 116 174 104 184 96"/>
+    <path d="M234 236 C246 234 256 230 260 224 C258 240 250 250 238 252 Z" fill="#8a5434"/>
+    <!-- short beard / stubble along the jaw and chin -->
+    <path d="M130 228 C134 268 158 300 186 309 Q200 313 214 309 C242 300 266 268 270 228 C262 262 246 286 222 294 Q200 300 178 294 C154 286 138 262 130 228 Z" fill="#1a0e08" opacity=".55"/>
+    <path d="M182 292 Q200 300 218 292 Q216 304 200 306 Q184 304 182 292 Z" fill="#1a0e08" opacity=".5"/>
+    <path class="ink" d="M124 186 C124 118 276 118 276 186 C276 250 258 296 222 308 Q200 314 178 308 C142 296 124 250 124 186 Z" fill="none"/>
+    <!-- hair: short coily top with a side part, faded sides -->
+    <path class="ink" d="M120 188 C112 120 156 84 204 84 C254 84 290 118 280 188 C276 162 268 146 256 136 C234 128 212 130 194 124 C172 122 146 138 128 188 Z" fill="#1a110c"/>
+    <path d="M128 186 C126 168 128 156 134 146 L140 160 C136 168 132 176 128 186 Z M272 186 C274 168 272 156 266 146 L260 160 C264 168 268 176 272 186 Z" fill="#3a2a22"/>
+    <path d="M150 116 q4 -5 8 0 M168 104 q4 -5 8 0 M188 98 q4 -5 8 0 M208 96 q4 -5 8 0 M228 100 q4 -5 8 0 M246 110 q4 -5 8 0 M160 126 q4 -5 8 0 M178 114 q4 -5 8 0 M198 110 q4 -5 8 0 M218 110 q4 -5 8 0 M238 120 q4 -5 8 0 M258 126 q4 -5 8 0" stroke="#5a3d2e" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+    <path d="M172 92 C196 86 226 88 250 100" stroke="#8a6650" stroke-width="2.2" fill="none" stroke-linecap="round" opacity=".7"/>
+    <path d="M166 124 C170 112 178 102 190 96" stroke="#3b2a22" stroke-width="3" fill="none" stroke-linecap="round"/>
     <!-- brows -->
-    <path class="p-brow" d="M146 168 Q164 155 187 163 L186 167 Q165 161 148 172 Z" fill="#0e0806" stroke="#0e0806" stroke-width="1.5" stroke-linejoin="round"/>
-    <path class="p-brow" d="M213 163 Q236 155 254 168 L252 172 Q235 161 214 167 Z" fill="#0e0806" stroke="#0e0806" stroke-width="1.5" stroke-linejoin="round"/>
+    <path class="p-brow" d="M144 168 Q164 156 188 162 L187 168 Q165 163 146 174 Z" fill="#0e0806" stroke="#0e0806" stroke-width="1.5" stroke-linejoin="round"/>
+    <path class="p-brow" d="M212 162 Q236 156 256 168 L254 174 Q235 163 213 168 Z" fill="#0e0806" stroke="#0e0806" stroke-width="1.5" stroke-linejoin="round"/>
     <!-- eyes -->
     <g class="p-eye">
       <path d="M154 193 Q167 183 181 192 Q167 200 154 193 Z" fill="#f4efe6"/>
@@ -81,6 +91,8 @@
     <path class="ink2" d="M184 236 Q186 243 194 242 M216 236 Q214 243 206 242"/>
     <ellipse cx="193" cy="239" rx="3" ry="1.9" fill="#1c0e06"/>
     <ellipse cx="207" cy="239" rx="3" ry="1.9" fill="#1c0e06"/>
+    <!-- moustache -->
+    <path d="M176 258 Q188 246 200 251 Q212 246 224 258 Q212 254 200 256 Q188 254 176 258 Z" fill="#120a06"/>
     <!-- mouth -->
     <g class="p-mouth">
       <ellipse class="p-inner" cx="200" cy="267" rx="18" ry="1" fill="#250a0a"/>
