@@ -318,3 +318,4 @@ table.t td.n,table.t th.n{text-align:right}
 .status-ok{color:#15803d;font-weight:700}
 .status-no{color:#b45309;font-weight:700}
 table.t.res{table-layout:fixed}
+.captions i{font-style:normal;transition:color .08s}.captions i.now{color:#fcd34d}

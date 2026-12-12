@@ -32,7 +32,15 @@
   const unitWords = (u) => u.slides.reduce((a, s) => a + words(s.say), 0);
   const unitMinutes = (u) => unitWords(u) / S.wordsPerMinute;
   const fmtMin = (m) => { const s = Math.round(m * 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-  const sentences = (t) => (String(t).match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g) || [t]).map((x) => x.trim()).filter(Boolean);
+  const MAXW = 22; // longest chunk sent to the voice in one go (Chrome cuts off utterances after ~15 s)
+  const splitLong = (x) => {
+    if (words(x) <= MAXW) return [x];
+    const parts = x.split(/(?<=[,;:])\s+/); const out = []; let cur = '';
+    for (const p of parts) { if (cur && words(cur + ' ' + p) > MAXW) { out.push(cur); cur = p; } else cur = cur ? cur + ' ' + p : p; }
+    if (cur) out.push(cur);
+    return out;
+  };
+  const sentences = (t) => (String(t).match(/[^.!?]+[.!?]+["')\]]*|[^.!?]+$/g) || [t]).map((x) => x.trim()).filter(Boolean).flatMap(splitLong);
   const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
   /* ---------------- progress store ---------------- */
@@ -91,30 +99,43 @@
         this.voices.find((v) => /en-GB/i.test(v.lang)) || this.voices[0] || null;
     },
     sorted() { return this.voices.slice().sort((a, b) => (this.isFemale(b) - this.isFemale(a)) || a.name.localeCompare(b.name)); },
-    speak(text, { onWord, onEnd } = {}) {
-      const tk = ++this.token;
-      if (!this.supported || !this.voices.length) {
-        // silent fallback: timed by reading speed
-        const ms = (words(text) / (S.wordsPerMinute * this.rate)) * 60000;
-        const t = setTimeout(() => tk === this.token && onEnd && onEnd(), ms);
-        this._timer = t;
-        return;
+    /** Speak a list of chunks back-to-back with no gaps: every chunk is queued in the
+        speech engine at once, so the engine runs them continuously.
+        cb: onStart(k), onBoundary(k, charIndex), onEnd(k), onDone() */
+    speakQueue(chunks, cb = {}) {
+      const tk = ++this.token; clearTimeout(this._t); clearInterval(this._dog);
+      const est = (x) => (words(x) / (S.wordsPerMinute * this.rate)) * 60000;
+      if (!this.supported || !this.voices.length) {                       // silent fallback: timed captions
+        const step = (k) => { if (tk !== this.token) return; if (k >= chunks.length) return cb.onDone && cb.onDone();
+          cb.onStart && cb.onStart(k); this._t = setTimeout(() => { if (tk !== this.token) return; cb.onEnd && cb.onEnd(k); step(k + 1); }, est(chunks[k])); };
+        return step(0);
       }
-      const u = new SpeechSynthesisUtterance(text);
-      if (this.voice) { u.voice = this.voice; u.lang = this.voice.lang; } else u.lang = 'en-GB';
-      u.rate = this.rate; u.pitch = S.voicePitch || 1; u.volume = 1;
-      u.onboundary = (e) => {
-        if (tk !== this.token || (e.name && e.name !== 'word')) return;
-        const w = text.slice(e.charIndex).match(/^\S+/);
-        onWord && onWord(w ? w[0] : 'a');
-      };
-      u.onend = () => tk === this.token && onEnd && onEnd();
-      u.onerror = (e) => { if (tk === this.token && e.error !== 'interrupted' && e.error !== 'canceled') onEnd && onEnd(); };
       speechSynthesis.cancel();
-      // small delay avoids a Chrome bug where speak() right after cancel() is dropped
-      setTimeout(() => { if (tk === this.token) speechSynthesis.speak(u); }, 60);
+      let cur = -1, done = false, idle = 0; const t0 = performance.now();
+      const finishFrom = (k) => { // advance (used by the watchdog if the engine drops an end event)
+        if (done || tk !== this.token) return;
+        for (let j = Math.max(k, 0); j < chunks.length; j++) if (j > cur) { cur = j; cb.onStart && cb.onStart(j); cb.onEnd && cb.onEnd(j); }
+        done = true; clearInterval(this._dog); cb.onDone && cb.onDone();
+      };
+      this.queue = chunks.map((text, k) => {
+        const u = new SpeechSynthesisUtterance(text);
+        if (this.voice) { u.voice = this.voice; u.lang = this.voice.lang; } else u.lang = 'en-GB';
+        u.rate = this.rate; u.pitch = S.voicePitch || 1;
+        u.onstart = () => { if (tk !== this.token) return; cur = k; idle = 0; cb.onStart && cb.onStart(k); };
+        u.onboundary = (e) => { if (tk !== this.token || (e.name && e.name !== 'word')) return; if (cur !== k) { cur = k; cb.onStart && cb.onStart(k); } cb.onBoundary && cb.onBoundary(k, e.charIndex); };
+        u.onend = () => { if (tk !== this.token) return; cb.onEnd && cb.onEnd(k); if (k === chunks.length - 1 && !done) { done = true; clearInterval(this._dog); cb.onDone && cb.onDone(); } };
+        u.onerror = (e) => { if (tk !== this.token || e.error === 'interrupted' || e.error === 'canceled') return; if (k === chunks.length - 1) finishFrom(k); };
+        return u;
+      });
+      // queue everything at once (a short delay after cancel() avoids a Chrome bug that drops the first utterance)
+      this._t = setTimeout(() => { if (tk !== this.token) return; this.queue.forEach((u) => speechSynthesis.speak(u)); if (speechSynthesis.paused) speechSynthesis.resume(); }, 30);
+      // watchdog: if the engine goes silent without reporting the end, carry on instead of freezing
+      this._dog = setInterval(() => {
+        if (tk !== this.token) return clearInterval(this._dog);
+        if (!speechSynthesis.speaking && !speechSynthesis.pending && performance.now() - t0 > 1500) { if (++idle >= 3) finishFrom(cur + 1); } else idle = 0;
+      }, 400);
     },
-    stop() { this.token++; clearTimeout(this._timer); if (this.supported) speechSynthesis.cancel(); },
+    stop() { this.token++; clearTimeout(this._t); clearTimeout(this._timer); clearInterval(this._dog); if (this.supported) speechSynthesis.cancel(); this.queue = []; },
   };
   TTS.load();
 
@@ -335,7 +356,13 @@
         }
       }
     }
-    function setCaption(t) { caps.innerHTML = st.cc && t ? `<span>${esc(t)}</span>` : ''; }
+    const setCaption = (t) => {
+      if (!st.cc || !t) { caps.innerHTML = ''; return; }
+      let html = '', m; const re = /\S+/g; while ((m = re.exec(t))) html += `<i data-c="${m.index}" data-e="${m.index + m[0].length}">${esc(m[0])}</i> `;
+      caps.innerHTML = `<span>${html.trim()}</span>`;
+    };
+    const markWord = (ci) => { let hit = null; caps.querySelectorAll('i').forEach((w) => { const on = !hit && ci >= +w.dataset.c && ci <= +w.dataset.e; w.classList.toggle('now', on); if (on) hit = w; }); };
+    avatar.onChar = (ci) => markWord(ci);
     function setPlaying(on) {
       st.playing = on;
       $('#play').textContent = on ? '⏸ Pause' : '▶ Play';
@@ -375,14 +402,19 @@
     function speakFrom(k) {
       if (!st.playing) return;
       if (k >= st.sent.length) return slideDone();
-      st.si = k; revealUpTo(k); setCaption(st.sent[k]);
-      avatar.setSpeaking(true);
-      TTS.speak(st.sent[k], { onWord: (w) => avatar.word(w), onEnd: () => { avatar.setSpeaking(false); setTimeout(() => speakFrom(k + 1), 220); } });
+      const chunks = st.sent.slice(k);
+      st.si = k; revealUpTo(k); setCaption(st.sent[k]); avatar.setSpeaking(true);
+      TTS.speakQueue(chunks, {
+        onStart: (j) => { const i = k + j; st.si = i; revealUpTo(i); setCaption(st.sent[i]); avatar.setSpeaking(true); avatar.speak(st.sent[i], S.wordsPerMinute); avatar.start(); },
+        onBoundary: (j, ci) => avatar.boundary(ci),
+        onEnd: () => avatar.end(),
+        onDone: () => { avatar.setSpeaking(false); slideDone(); },
+      });
     }
     function slideDone() {
       avatar.setSpeaking(false); setCaption('');
       revealUpTo(Infinity);
-      if (st.idx < u.slides.length - 1) { setTimeout(() => st.playing && playSlide(st.idx + 1), 700); }
+      if (st.idx < u.slides.length - 1) { setTimeout(() => st.playing && playSlide(st.idx + 1), 200); }
       else finish();
     }
     function finish() {

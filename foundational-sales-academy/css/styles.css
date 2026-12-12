@@ -280,3 +280,4 @@ main{max-width:1280px;margin:0 auto;padding:28px 24px 60px;outline:none}
   main{padding:0}
   .certificate{box-shadow:none}
 }
+.captions i{font-style:normal;transition:color .08s}.captions i.now{color:#fcd34d}

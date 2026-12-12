@@ -12,7 +12,7 @@
     .nss{vector-effect:non-scaling-stroke}
   </style>
   <defs>
-    <clipPath id="pMouthClip"><ellipse cx="200" cy="268" rx="20" ry="12"/></clipPath>
+    <clipPath id="pMouthClip"><ellipse class="p-clip" cx="200" cy="268" rx="20" ry="12"/></clipPath>
   </defs>
 
   <g class="p-body"><g transform="translate(200 -121) scale(1.08 1.242) translate(-200 0)">
@@ -110,6 +110,56 @@
   </g>
 </svg>`;
 
+  /* ---------------- viseme helpers ---------------- */
+  // o = mouth opening 0..1, w = width (1 normal, <1 rounded, >1 spread), t = teeth, g = tongue
+  const V = {
+    rest: { o: 0.04, w: 1, t: 0, g: 0 }, pause: { o: 0, w: 1, t: 0, g: 0 },
+    MBP: { o: 0, w: 0.96, t: 0, g: 0 }, FV: { o: 0.12, w: 1.02, t: 1, g: 0 },
+    A: { o: 0.95, w: 1.02, t: 1, g: 0 }, E: { o: 0.5, w: 1.14, t: 1, g: 0 },
+    O: { o: 0.72, w: 0.74, t: 0, g: 0 }, U: { o: 0.4, w: 0.6, t: 0, g: 0 },
+    C: { o: 0.27, w: 1.05, t: 1, g: 0 }, L: { o: 0.34, w: 1.02, t: 1, g: 1 },
+    CH: { o: 0.3, w: 0.82, t: 1, g: 0 }, R: { o: 0.3, w: 0.84, t: 0, g: 0 },
+  };
+  const DIGIT = ['zeero', 'wun', 'too', 'three', 'for', 'faiv', 'siks', 'seven', 'eit', 'nain'];
+  function buildVisemes(text) {
+    const segs = []; let u = 0;
+    const push = (i, v, d) => { segs.push({ i, v, u0: u, u1: u + d }); u += d; };
+    const s = String(text);
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i], lc = c.toLowerCase(), nx = (s[i + 1] || '').toLowerCase(), pv = (s[i - 1] || '').toLowerCase();
+      if (/[0-9]/.test(c)) { // digits are spoken as words
+        for (const ch of DIGIT[+c]) push(i, /[aeiou]/.test(ch) ? (ch === 'o' ? V.O : ch === 'a' ? V.A : V.E) : /[fv]/.test(ch) ? V.FV : V.C, /[aeiou]/.test(ch) ? 1 : 0.8);
+        continue;
+      }
+      if (/\s/.test(c)) { push(i, V.rest, 0.55); continue; }
+      if (/[.!?]/.test(c)) { push(i, V.pause, 0.8); continue; }
+      if (/[,;:–—]/.test(c)) { push(i, V.pause, 1.6); continue; }
+      if (c === '-') { push(i, V.rest, 0.55); continue; }
+      if (!/[a-zà-ÿ]/i.test(c)) continue;                 // quotes, brackets, apostrophes
+      if (lc === pv) { push(i, segs.length ? segs[segs.length - 1].v : V.C, 0.3); continue; } // double letters
+      if (lc === 'h' && /[tscpw]/.test(pv)) continue;               // th, sh, ch, ph, wh handled on first letter
+      if (lc === 'e' && !/[a-z]/.test(nx) && /[a-z]{3}$/.test(s.slice(Math.max(0, i - 3), i).toLowerCase()) && !/[aeiouy]/.test(pv)) { push(i, V.rest, 0.2); continue; } // silent final e
+      let v, d = 0.8;
+      if ('a'.includes(lc)) { v = V.A; d = 1; }
+      else if ('ei'.includes(lc) || (lc === 'y' && !/[aeiou]/.test(nx))) { v = V.E; d = 1; }
+      else if (lc === 'o') { v = nx === 'o' || nx === 'u' ? V.U : V.O; d = 1; }
+      else if (lc === 'u') { v = V.U; d = 1; }
+      else if ('mbp'.includes(lc)) { v = lc === 'p' && nx === 'h' ? V.FV : V.MBP; d = 0.7; }
+      else if ('fv'.includes(lc)) v = V.FV;
+      else if (lc === 'w' || lc === 'q') { v = V.U; d = 0.75; }
+      else if (lc === 'r') v = V.R;
+      else if (lc === 'l' || (lc === 't' && nx === 'h')) v = V.L;
+      else if ((lc === 's' || lc === 'c') && nx === 'h' || lc === 'j') v = V.CH;
+      else v = V.C;
+      push(i, v, d);
+    }
+    if (!segs.length) push(0, V.rest, 1);
+    return segs;
+  }
+  function segAt(segs, u) { let lo = 0, hi = segs.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (segs[m].u0 <= u) lo = m; else hi = m - 1; } return segs[lo]; }
+  function unitAt(segs, ci) { for (const s of segs) if (s.i >= ci) return s.u0; return segs.length ? segs[segs.length - 1].u1 : 0; }
+  function nextWordStart(text, ci) { const m = /\S*\s+/y; m.lastIndex = ci; const r = m.exec(text); return r ? ci + r[0].length : text.length; }
+
   class Presenter {
     constructor(el, opts = {}) {
       el.innerHTML = SVG;
@@ -122,52 +172,91 @@
       this.eyes = [...el.querySelectorAll('.p-eye')];
       this.irises = [...el.querySelectorAll('.p-iris')];
       this.brows = [...el.querySelectorAll('.p-brow')];
-      this.open = 0; this.speaking = false; this.pulses = []; this.lastWord = 0; this.rate = 1;
+      this.mouth = q('.p-mouth'); this.clip = q('.p-clip');
+      this.open = 0; this.wide = 1; this.speaking = false; this.rate = 1;
+      this.tl = null; this.onChar = null; this.lastCi = -1;
+      this.speedK = parseFloat(localStorage.getItem('presenter-speedk') || '1') || 1;
       this.blinkT = 0; this.nextBlink = performance.now() + 2000; this.alive = true;
       this.gaze = { x: 0, y: 0, tx: 0, ty: 0, next: 0 };
       this.frame = this.frame.bind(this);
       requestAnimationFrame(this.frame);
     }
     destroy() { this.alive = false; }
-    setSpeaking(on) { this.speaking = on; if (!on) this.pulses = []; else this.lastWord = 0; this.speakStart = performance.now(); }
-    /** Called on each spoken word (from speech boundary events). */
-    word(text) {
-      const now = performance.now();
-      const syl = Math.max(1, Math.min(5, ((text || 'a').match(/[aeiouy]+/gi) || []).length));
-      let t = Math.max(now, this.pulses.length ? this.pulses[this.pulses.length - 1].end : now);
-      const d = 165 / this.rate;
-      for (let i = 0; i < syl; i++) {
-        this.pulses.push({ start: t, end: t + d, amp: 0.5 + Math.random() * 0.5 });
-        t += d;
-      }
-      this.lastWord = now;
+    setSpeaking(on) { this.speaking = on; if (!on) this.tl = null; }
+
+    /* ------------------------------------------------------------------
+       Lip-sync. Each sentence is turned into a timeline of mouth shapes
+       (visemes), one per letter, so the mouth follows the written words.
+       The timeline starts when the voice starts (start()), re-anchors on
+       every spoken word reported by the voice (boundary()), and learns the
+       voice's real speed so it stays in step even for voices that give no
+       word events.
+       ------------------------------------------------------------------ */
+    speak(text, wpm) {
+      const segs = buildVisemes(text);
+      const units = segs.length ? segs[segs.length - 1].u1 : 1;
+      const words = (text.match(/\S+/g) || []).length || 1;
+      const ms = (words / ((wpm || 140) * this.rate)) * 60000;            // expected duration
+      this.tl = { text, segs, units, msPU: ms / units, t0: 0, u0: 0, started: false, bounds: 0, lastB: null, cap: Infinity };
+      this.speaking = true;
     }
+    start() { const tl = this.tl; if (!tl) return; tl.started = true; tl.t0 = performance.now(); tl.u0 = 0; tl.startT = tl.t0; }
+    boundary(ci) {
+      const tl = this.tl; if (!tl) return;
+      const now = performance.now(); if (!tl.started) this.start();
+      const u = unitAt(tl.segs, ci);
+      if (tl.lastB && ci > tl.lastB.ci) {                                  // learn the real speed
+        const du = u - tl.lastB.u, dt = now - tl.lastB.t;
+        if (du > 0.5 && dt > 40) { const k = Math.min(2, Math.max(0.5, dt / (du * tl.msPU * this.speedK))); this.learn(k, 0.15); }
+      }
+      tl.lastB = { ci, u, t: now }; tl.bounds++;
+      tl.t0 = now; tl.u0 = u;
+      tl.cap = unitAt(tl.segs, nextWordStart(tl.text, ci));                // wait here for the next word
+    }
+    end() {
+      const tl = this.tl;
+      if (tl && tl.started && !tl.bounds) {                               // no word events: learn from total time
+        const dt = performance.now() - tl.startT, exp = tl.units * tl.msPU * this.speedK;
+        if (dt > 400) this.learn(Math.min(2, Math.max(0.5, dt / exp)), 0.5);
+      }
+      this.tl = null;
+    }
+    learn(k, a) { this.speedK = Math.min(2.5, Math.max(0.4, this.speedK * (1 - a + a * k))); try { localStorage.setItem('presenter-speedk', this.speedK.toFixed(3)); } catch (e) { } }
+    /** Compatibility: a spoken word without a character index. */
+    word() { }
+    /** Current position in the sentence as a character index (or -1). */
+    charPos() { return this.lastCi; }
+
     frame(t) {
       if (!this.alive) return;
-      // ---- mouth target
-      let target = 0;
-      if (this.speaking) {
-        while (this.pulses.length && this.pulses[0].end < t) this.pulses.shift();
-        const p = this.pulses[0];
-        if (p && p.start <= t) {
-          const k = (t - p.start) / (p.end - p.start);
-          target = Math.sin(k * Math.PI) * p.amp;
-        } else if (!this.lastWord || t - this.lastWord > 700) {
-          // procedural fallback when the voice gives no word events
-          const a = Math.abs(Math.sin(t * 0.019 * this.rate)) * (0.55 + 0.45 * Math.sin(t * 0.0047));
-          const gap = Math.sin(t * 0.0021) > 0.85 ? 0.1 : 1;
-          target = Math.max(0, a) * gap;
+      // ---- mouth target from the viseme timeline
+      let tgO = 0, tgW = 1, teeth = 0, tongue = 0, snap = false;
+      const tl = this.tl;
+      if (tl && tl.started) {
+        let u = tl.u0 + (t - tl.t0) / (tl.msPU * this.speedK);
+        if (u > tl.cap) u = tl.cap;
+        if (u > tl.units) u = tl.units;
+        const s = segAt(tl.segs, u);
+        if (s) {
+          const k = (u - s.u0) / Math.max(0.0001, s.u1 - s.u0);
+          const v = s.v; tgO = v.o * (0.75 + 0.25 * Math.sin(Math.min(1, k) * Math.PI)); tgW = v.w; teeth = v.t; tongue = v.g; snap = v.o === 0;
+          if (s.i !== this.lastCi) { this.lastCi = s.i; this.onChar && this.onChar(s.i); }
         }
       }
-      this.open += (target - this.open) * 0.38;
-      const o = this.open;
-      this.inner.setAttribute('ry', (1 + o * 9).toFixed(2));
-      this.inner.setAttribute('cy', (266.5 + o * 3.5).toFixed(2));
-      this.inner.setAttribute('rx', (17 - o * 2).toFixed(2));
-      this.lower.setAttribute('transform', `translate(0 ${(o * 9).toFixed(2)})`);
-      this.upper.setAttribute('transform', `translate(0 ${(-o * 1.2).toFixed(2)})`);
-      this.teeth.setAttribute('opacity', o > 0.22 ? 0.95 : 0);
-      this.tongue.setAttribute('opacity', o > 0.5 ? 0.9 : 0);
+      const f = snap ? 0.6 : 0.42;
+      this.open += (tgO - this.open) * f; this.wide += (tgW - this.wide) * 0.35;
+      const o = this.open, w = this.wide;
+      this.mouth.setAttribute('transform', `translate(200 267) scale(${w.toFixed(3)} 1) translate(-200 -267)`);
+      const ry = 1.2 + o * 12.5 + (teeth ? 1.6 : 0);
+      this.inner.setAttribute('ry', ry.toFixed(2));
+      this.inner.setAttribute('cy', (266.8 + o * 5).toFixed(2));
+      this.inner.setAttribute('rx', (17 - o * 1.5).toFixed(2));
+      this.clip.setAttribute('cy', (266.8 + o * 5).toFixed(2)); this.clip.setAttribute('ry', (ry + 0.5).toFixed(2));
+      this.lower.setAttribute('transform', `translate(0 ${(o * 13 + (teeth && o < 0.2 ? 1.4 : 0)).toFixed(2)})`);
+      this.upper.setAttribute('transform', `translate(0 ${(-o * 1.6).toFixed(2)})`);
+      this.teeth.setAttribute('y', (265.6 - o * 1.6).toFixed(2)); this.teeth.setAttribute('height', (3.4 + o * 2.4).toFixed(2));
+      this.teeth.setAttribute('opacity', o > 0.3 || (teeth && o > 0.05) ? 0.97 : 0);
+      this.tongue.setAttribute('opacity', (o > 0.55 || (tongue && o > 0.15)) ? 0.9 : 0); this.tongue.setAttribute('cy', (279 + o * 6 - (tongue ? 4 : 0)).toFixed(2));
 
       // ---- blink
       if (t > this.nextBlink) { this.blinkT = t; this.nextBlink = t + 2600 + Math.random() * 3200; }
