@@ -1,0 +1,18 @@
+Account Management, CRM and Personal Effectiveness
+Unit: CRM, Pipeline and Sales Metrics
+
+--- Slide 1: CRM, Pipeline and Sales Metrics (m8u2-s1) ---
+Professional salespeople manage their work with data. In this unit, you will learn what a CRM is, how to manage a sales pipeline, and the key metrics that show how well you are performing.
+
+--- Slide 2: What a CRM does for you (m8u2-s2) ---
+CRM stands for customer relationship management. A CRM system, such as HubSpot, Zoho or Salesforce, keeps one record per customer, with contacts, history and notes in one place. It sets reminders so you never miss a follow-up. It shows a pipeline view of every deal and its stage. And it produces reports, forecasts and performance metrics. A simple rule: if it is not in the CRM, it did not happen.
+
+--- Slide 3: Pipeline stages (example) (m8u2-s3) ---
+Here is an example pipeline. One hundred new leads become forty qualified prospects, twenty receive proposals, twelve reach negotiation, and eight deals are won. That is an eight percent conversion from lead to customer. Knowing your numbers is powerful. If you need sixteen wins next quarter, you know you need about two hundred leads, or you need to improve conversion at a weak stage.
+
+--- Slide 4: Key sales metrics (m8u2-s4) ---
+Track four key metrics. Win rate: the deals you won divided by the opportunities you worked. Average deal size: the typical value of each sale. Sales cycle: the average number of days from lead to close. And activity: the calls, meetings and proposals you complete each week. Activity is the one you control directly, and over time, consistent activity drives every other number.
+
+--- Slide 5: Key takeaways (m8u2-s5) ---
+To summarise: record every interaction in the CRM. Know how many deals sit at each stage of your pipeline. Track win rate, deal size, sales cycle and activity, and remember that activity is what you control every day. Over to the quiz.
+
