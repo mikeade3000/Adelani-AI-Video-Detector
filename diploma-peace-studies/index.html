@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Diploma in Conflict Resolution and Peace Studies · Online Learning</title>
+  <meta name="description" content="Online learning for the Diploma in Conflict Resolution and Peace Studies: video lessons with a presenter, infographic slides, role-play scenes, quizzes, case simulations and course exams." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@700&display=swap" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/">
+      <span class="brand-mark">🕊️</span>
+      <span class="brand-text"><strong>Conflict Resolution &amp; Peace Studies</strong><small>Diploma · Online Learning</small></span>
+    </a>
+    <nav class="topnav">
+      <a href="#/">Courses</a>
+      <a href="#/programme">Programme</a>
+      <a href="#/results">My results</a>
+    </nav>
+    <div class="overall-progress" title="Units passed across all available lessons">
+      <div class="op-bar"><span id="opFill"></span></div>
+      <small id="opText">0%</small>
+    </div>
+  </header>
+
+  <main id="app" tabindex="-1"></main>
+
+  <footer class="footer">
+    <p>Diploma in Conflict Resolution and Peace Studies · Progress is saved in this browser.</p>
+    <p><a href="#/reset" class="muted-link">Reset my progress</a></p>
+  </footer>
+
+  <!-- Programme and course content -->
+  <script src="js/content/programme.js"></script>
+  <script src="js/content/courses.js"></script>
+  <!-- Video lessons: one file per course (add new courses here) -->
+  <script src="js/content/lessons/dcr51101-a.js"></script>
+  <script src="js/content/lessons/dcr51101-b.js"></script>
+  <!-- Optional human-avatar video clips -->
+  <script src="videos/manifest.js"></script>
+  <!-- Engine -->
+  <script src="js/avatar.js"></script>
+  <script src="js/scenes.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
