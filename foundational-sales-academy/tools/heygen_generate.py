@@ -10,6 +10,11 @@ Steps
      python3 tools/heygen_generate.py --list-voices     # choose a female English voice_id
   4. python3 tools/heygen_generate.py --avatar-id <id> --voice-id <id> [--only m1u1]
 
+  Photo presenter instead of a stock avatar: upload a head-and-shoulders photo
+  (one you have the rights to) as a Photo Avatar / talking photo in HeyGen, then:
+     python3 tools/heygen_generate.py --list-talking-photos
+     python3 tools/heygen_generate.py --talking-photo-id <id> --voice-id <id>
+
 Clips you made in another tool (Synthesia, D-ID, Colossyan...) work too: save them as
 videos/<clip_id>.mp4 (for example videos/m1u1-s1.mp4) and run:
   python3 tools/heygen_generate.py --manifest-only
@@ -52,12 +57,12 @@ def write_manifest(clips):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--avatar-id"); p.add_argument("--voice-id")
+    p.add_argument("--avatar-id"); p.add_argument("--talking-photo-id"); p.add_argument("--voice-id")
     p.add_argument("--only", help="comma-separated unit ids, e.g. m1u1,m1u2")
-    p.add_argument("--background", default="#E8EEFF", help="background colour behind the avatar")
+    p.add_argument("--background", default="#EEF1F5", help="background colour behind the avatar")
     p.add_argument("--speed", type=float, default=1.0)
     p.add_argument("--width", type=int, default=720); p.add_argument("--height", type=int, default=1280)
-    p.add_argument("--list-avatars", action="store_true"); p.add_argument("--list-voices", action="store_true")
+    p.add_argument("--list-avatars", action="store_true"); p.add_argument("--list-talking-photos", action="store_true"); p.add_argument("--list-voices", action="store_true")
     p.add_argument("--manifest-only", action="store_true"); p.add_argument("--force", action="store_true", help="re-generate existing clips")
     a = p.parse_args()
 
@@ -72,13 +77,19 @@ def main():
         for av in call("GET", f"{API}/v2/avatars", key)["data"]["avatars"]:
             print(av.get("avatar_id"), "|", av.get("avatar_name"), "|", av.get("gender"))
         return
+    if a.list_talking_photos:
+        for tp in call("GET", f"{API}/v1/talking_photo.list", key).get("data", []):
+            print(tp.get("id"), "|", tp.get("circle_image") or tp.get("image_url") or "")
+        return
     if a.list_voices:
         for v in call("GET", f"{API}/v2/voices", key)["data"]["voices"]:
             if str(v.get("language", "")).lower().startswith("english"):
                 print(v.get("voice_id"), "|", v.get("name"), "|", v.get("gender"), "|", v.get("language"))
         return
-    if not (a.avatar_id and a.voice_id):
-        sys.exit("--avatar-id and --voice-id are required (use --list-avatars / --list-voices).")
+    if not ((a.avatar_id or a.talking_photo_id) and a.voice_id):
+        sys.exit("--voice-id and either --avatar-id or --talking-photo-id are required.")
+    character = ({"type": "talking_photo", "talking_photo_id": a.talking_photo_id} if a.talking_photo_id
+                 else {"type": "avatar", "avatar_id": a.avatar_id, "avatar_style": "normal"})
 
     only = set(a.only.split(",")) if a.only else None
     todo = [c for c in clips if (not only or c["unit"] in only) and (a.force or not os.path.exists(os.path.join(ROOT, c["file"])))]
@@ -86,7 +97,7 @@ def main():
     for c in todo:
         body = {
             "video_inputs": [{
-                "character": {"type": "avatar", "avatar_id": a.avatar_id, "avatar_style": "normal"},
+                "character": character,
                 "voice": {"type": "text", "input_text": c["script"], "voice_id": a.voice_id, "speed": a.speed},
                 "background": {"type": "color", "value": a.background},
             }],

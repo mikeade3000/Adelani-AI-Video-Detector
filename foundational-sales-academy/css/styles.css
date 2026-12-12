@@ -48,7 +48,7 @@ main{max-width:1280px;margin:0 auto;padding:28px 24px 60px;outline:none}
 .hero-stats{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}
 .hero-stats div{background:rgba(255,255,255,.1);border-radius:12px;padding:10px 16px}
 .hero-stats strong{display:block;font-size:1.4rem}
-.hero-avatar{height:340px;border-radius:20px;background:linear-gradient(160deg,#dbeafe,#fce7f3);position:relative;overflow:hidden}
+.hero-avatar{height:340px;border-radius:20px;background:radial-gradient(circle at 50% 35%,#ffffff 0%,#eef1f5 55%,#dfe4ea 100%);position:relative;overflow:hidden}
 .hero-avatar .presenter{position:absolute;inset:0}
 .hero-avatar .nameplate{right:auto;bottom:auto;top:12px}
 .section-title{margin:40px 0 16px;font-size:1.6rem}
@@ -179,7 +179,7 @@ main{max-width:1280px;margin:0 auto;padding:28px 24px 60px;outline:none}
 @keyframes ring{25%{transform:rotate(8deg)}75%{transform:rotate(-8deg)}}
 
 /* presenter panel */
-.side{position:relative;background:linear-gradient(170deg,#e0e9ff 0%,#f6e8f3 100%);display:flex;flex-direction:column}
+.side{position:relative;background:radial-gradient(circle at 50% 35%,#ffffff 0%,#eef1f5 55%,#dfe4ea 100%);display:flex;flex-direction:column}
 .side .presenter{flex:1;position:relative;overflow:hidden}
 .presenter svg{position:absolute;inset:0;width:100%;height:100%}
 .side video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}

@@ -48,7 +48,7 @@ The built-in presenter speaks through the browser's speech engine (Web Speech AP
 
 ## 3. Upgrading to a real human video avatar (recommended for production)
 
-The built-in presenter is an animated illustration. For a **photorealistic human presenter**, render the narration with an AI avatar service. The course then plays those clips automatically instead of the built-in presenter, keeping the slides, scenes, captions and quizzes in sync.
+The built-in presenter is an animated illustration: a Black woman in a black blazer and black top against a plain light background, framed head-and-shoulders. For a **photorealistic human presenter**, render the narration with an AI avatar service. The course then plays those clips automatically instead of the built-in presenter, keeping the slides, scenes, captions and quizzes in sync.
 
 1. Export the narration scripts (120 clips, one per slide):
    ```bash
@@ -69,6 +69,13 @@ The built-in presenter is an animated illustration. For a **photorealistic human
    python3 tools/heygen_generate.py --avatar-id <female_avatar_id> --voice-id <female_english_voice_id>
    ```
    Clips download to `videos/` and `videos/manifest.js` is updated. Use `--only m1u1` to test one unit first.
+   **Using a photo of a real presenter:** upload a head-and-shoulders photo to HeyGen as a Photo Avatar (talking photo). It should be a plain light background and a dark blazer, matching the built-in presenter's style. Use a photo you have the rights to, such as a consenting staff member or a licensed stock image. Then:
+   ```bash
+   python3 tools/heygen_generate.py --list-talking-photos
+   ```
+   ```bash
+   python3 tools/heygen_generate.py --talking-photo-id <id> --voice-id <female_english_voice_id>
+   ```
 3. **Synthesia, D-ID, Colossyan or any other tool (manual):** paste each script, choose a female presenter with a portrait (9:16) frame, and save each clip as `videos/<clip_id>.mp4` (for example `videos/m1u1-s1.mp4`). Then run:
    ```bash
    python3 tools/heygen_generate.py --manifest-only
