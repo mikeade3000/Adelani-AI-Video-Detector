@@ -101,20 +101,33 @@
       <path d="M172 400 Q210 394 252 400" stroke="#ffffff" stroke-opacity=".22" stroke-width="2" fill="none"/>
     </g>
 
-    <!-- forearms wrapping the book -->
+    <!-- forearm holding the book (stays) -->
     <path d="M118 500 Q132 528 176 520 L214 504 L218 478 L170 486 Q146 492 148 500 Z" fill="url(#gSleeve)"/>
-    <path d="M114 498 Q124 520 150 512" stroke="#e5e7eb" stroke-width="5" fill="none" stroke-linecap="round" opacity=".0"/>
-    <path d="M282 504 Q270 530 236 518 L206 508 L214 486 L246 494 Q262 498 252 496 Z" fill="url(#gSleeve)"/>
-    <!-- cuffs -->
     <path d="M206 478 L222 474 L224 506 L208 510 Z" fill="#1a3a9c"/>
-    <path d="M214 486 L200 482 L196 512 L210 512 Z" fill="#1a3a9c"/>
-    <!-- hands -->
     <path d="M220 470 Q240 462 252 470 Q262 476 258 486 Q256 494 244 496 L222 502 Z" fill="url(#gSkin2)"/>
     <path d="M232 470 Q244 466 252 474 M234 480 Q246 476 256 482 M232 490 Q244 488 252 492" stroke="#3e2213" stroke-width="1.6" fill="none" stroke-linecap="round" opacity=".7"/>
-    <path d="M198 486 Q182 480 170 488 Q162 496 168 506 Q174 514 186 512 L200 508 Z" fill="url(#gSkin2)"/>
-    <path d="M186 486 Q176 486 170 494 M188 496 Q178 496 172 503" stroke="#3e2213" stroke-width="1.6" fill="none" stroke-linecap="round" opacity=".7"/>
-    <!-- watch -->
-    <rect x="200" y="480" width="9" height="26" rx="3" fill="#2b2b2b"/>
+    <!-- gesturing forearm: rotates at the elbow -->
+    <g class="p-farm">
+      <circle cx="268" cy="506" r="15" fill="#1f45b0"/>
+      <path d="M282 504 Q270 530 236 518 L206 508 L214 486 L246 494 Q262 498 252 496 Z" fill="url(#gSleeve)"/>
+      <path d="M214 486 L200 482 L196 512 L210 512 Z" fill="#1a3a9c"/>
+      <g class="p-hand-hold">
+        <path d="M198 486 Q182 480 170 488 Q162 496 168 506 Q174 514 186 512 L200 508 Z" fill="url(#gSkin2)"/>
+        <path d="M186 486 Q176 486 170 494 M188 496 Q178 496 172 503" stroke="#3e2213" stroke-width="1.6" fill="none" stroke-linecap="round" opacity=".7"/>
+      </g>
+      <!-- open palm, drawn upright for a 78 degree raise -->
+      <g class="p-hand-open" opacity="0"><g transform="rotate(-90 203 497) translate(203 497) scale(1.3) translate(-203 -497)">
+        <rect x="191" y="446" width="6" height="32" rx="3" fill="#8a5538" stroke="#4a2816" stroke-width=".8"/>
+        <rect x="198" y="440" width="6" height="38" rx="3" fill="#8f593a" stroke="#4a2816" stroke-width=".8"/>
+        <rect x="205" y="442" width="6" height="36" rx="3" fill="#8a5538" stroke="#4a2816" stroke-width=".8"/>
+        <rect x="212" y="450" width="5.5" height="28" rx="2.8" fill="#83502f" stroke="#4a2816" stroke-width=".8"/>
+        <path d="M190 474 Q197 466 204 468 Q212 466 218 473 Q219 488 212 497 L196 497 Q189 488 190 474 Z" fill="url(#gSkin2)"/>
+        <path d="M192 486 Q181 478 178 466 Q177 461 182 462 Q187 468 196 474 Z" fill="#8a5538"/>
+        <path d="M196 480 Q204 484 212 478 M198 488 Q205 490 211 487" stroke="#3e2213" stroke-width="1.3" fill="none" stroke-linecap="round" opacity=".6"/>
+        <path d="M193 448 Q194 445 196 448 M200 442 Q201 439 203 442 M207 444 Q208 441 210 444" stroke="#d9a58a" stroke-width="1.2" fill="none" opacity=".6"/>
+      </g></g>
+      <rect x="200" y="480" width="9" height="26" rx="3" fill="#2b2b2b"/>
+    </g>
   </g>
 
   <!-- head (turns and nods); drawn in its own coordinates, scaled around the neck -->
@@ -254,6 +267,8 @@
       this.irises = [...el.querySelectorAll('.p-iris')];
       this.brows = [...el.querySelectorAll('.p-brow')];
       this.mouth = q('.p-mouth'); this.clip = q('.p-clip');
+      this.farm = q('.p-farm'); this.handHold = q('.p-hand-hold'); this.handOpen = q('.p-hand-open');
+      this.gest = { a: 0, target: 0, until: 0, next: 0 };
       this.open = 0; this.wide = 1; this.speaking = false; this.rate = 1;
       this.tl = null; this.onChar = null; this.lastCi = -1;
       this.speedK = parseFloat(localStorage.getItem('presenter-speedk') || '1') || 1;
@@ -352,6 +367,21 @@
       const sp = this.speaking ? 1 : 0.35;
       const rot = Math.sin(t / 1100) * 1.6 * sp + Math.sin(t / 470) * 0.5 * sp;
       const ty = Math.sin(t / 760) * 1.6 * sp + o * 1.2;
+      // ---- hand gestures while speaking: raise an open palm, beat with the speech, return to the book
+      if (this.farm) {
+        const g = this.gest;
+        if (this.speaking) {
+          if (!g.next) g.next = t + 500 + Math.random() * 700;
+          if (g.target === 0 && t > g.next) { g.target = 80 + Math.random() * 25; g.until = t + 1300 + Math.random() * 1700; }
+          else if (g.target && t > g.until) { g.target = 0; g.next = t + 1400 + Math.random() * 2600; }
+        } else { g.target = 0; g.next = 0; }
+        g.a += (g.target - g.a) * (g.target ? 0.075 : 0.06);
+        const beat = g.a > 20 ? o * 7 + Math.sin(t / 190) * 2.2 : 0;
+        const ang = g.a - beat;
+        this.farm.setAttribute('transform', `rotate(${ang.toFixed(2)} 268 506)`);
+        const k = Math.min(1, Math.max(0, (g.a - 22) / 18));
+        this.handHold.setAttribute('opacity', (1 - k).toFixed(2)); this.handOpen.setAttribute('opacity', k.toFixed(2));
+      }
       // breathing: the chest rises around the waist and the head rides on it
       const br = Math.sin(t / 1400) * 0.006;
       this.body.setAttribute('transform', `translate(200 600) scale(${1 + br} ${1 + br * 1.5}) translate(-200 -600)`);
