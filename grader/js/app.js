@@ -104,6 +104,9 @@ Keywords:
   state.cerPairs = state.cerPairs || [];
   if (!serverAI && state.settings.engine === 'server') state.settings.engine = 'tesseract';
   if (SRV.enabled && state.settings.engine === 'claude') state.settings.engine = serverAI ? 'server' : 'tesseract';
+  // Sessions started before the agents were switched on kept the offline reader,
+  // which cannot read cursive; move them to the agents once (Settings can change it back).
+  if (serverAI && !state.settings.agentsAdopted) { if (state.settings.engine === 'tesseract') state.settings.engine = 'server'; state.settings.agentsAdopted = true; }
   // The three-part formula became the default marking method; move earlier sessions over once.
   if (!state.settings.formula3Adopted) { if (state.settings.method === 'ai') state.settings.method = 'formula3'; state.settings.formula3Adopted = true; }
   const useAIMarking = () => serverAI && (state.settings.method === 'ai' || state.settings.method === 'formula3');
@@ -763,6 +766,9 @@ Keywords:
             el('button', { class: 'btn small primary', disabled: busy || s.status === 'confirmed', onclick: () => processScripts([s], s.status === 'review') }, s.status === 'review' ? 'Re-run OCR' : 'Run OCR & score'),
             s.status === 'review' || s.status === 'confirmed' ? el('button', { class: 'btn small', onclick: () => { state.selectedId = s.id; switchTab('review'); } }, 'Review →') : null,
             el('button', { class: 'btn small danger', onclick: () => deleteScript(s) }, 'Delete'))),
+        serverAI && state.settings.engine !== 'tesseract' && s.status !== 'confirmed' && s.pages.some(p => p.ocr && p.ocr.engine === 'tesseract')
+          ? el('div', { class: 'notice warn small' }, el('strong', { text: 'Read by the offline engine, which cannot read cursive. ' }), 'Click "Re-run OCR" to read these pages with Adelani Super Intelligent Agents.')
+          : null,
         pages));
     });
   }
