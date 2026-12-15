@@ -61,7 +61,8 @@
         <p class="muted small">For each question, give a header with the maximum mark, a <code>Model:</code> answer and
           <code>Keywords:</code> groups. Each line is one group, and <code>|</code> separates acceptable alternatives.
           End a keyword with <code>*</code> to accept any ending (e.g. <code>encrypt*</code>).
-          For maths and statistics, add <code>Type: calculation</code>, <code>Steps:</code> with method marks (e.g. <code>- [1] Finds the mean</code>), <code>Final answer:</code>, and optionally <code>Tolerance:</code> and <code>Units:</code> (see Help).</p>
+          For maths and statistics, add <code>Type: calculation</code>, <code>Steps:</code> with method marks (e.g. <code>- [1] Finds the mean</code>), <code>Final answer:</code>, and optionally <code>Tolerance:</code> and <code>Units:</code> (see Help).
+          If candidates choose which questions to answer, put <code>Answer any: 5</code> above the first question: only each script's best 5 questions count.</p>
         <textarea id="rubricText" class="code" rows="26" spellcheck="false" placeholder="Q1 [5] Title&#10;Model: ...&#10;Keywords:&#10;- store | save | retain&#10;- ..."></textarea>
       </div>
       <div class="card">
@@ -396,6 +397,12 @@ Steps:
         <li><strong>Tolerance:</strong> how close the student must be: <code>0.01</code> (± absolute), <code>1%</code>, <code>2 dp</code> or <code>3 sf</code>. Default 0.5%.</li>
         <li>Adelani Super Intelligent Agents read handwritten maths line by line (typeset on screen), award method marks step by step with <em>follow-through</em> (a correct method on a wrong earlier value still earns method marks), and point out each arithmetic slip. The app then checks the final answer itself against your expected value and tolerance, and flags any disagreement.</li>
         <li>Write maths in the model answer with <code>$...$</code> (LaTeX), e.g. <code>$\sqrt{x}$</code>, <code>$\bar{x}$</code>, <code>$\sum x_i$</code>, <code>$x^2$</code>, to see it typeset. Marking guides with calculation questions are converted automatically.</li>
+      </ul>
+      <h3>Optional questions ("answer any five")</h3>
+      <ul>
+        <li>Put <code>Answer any: 5</code> (or <code>Best of: 5</code>) on its own line above the first question. Sub-parts such as <code>Q3a</code>, <code>Q3b</code> and <code>Q3c</code> are added up as Question 3.</li>
+        <li>Every answer is still marked, but each script's total counts only its 5 best questions, out of the 5 highest-value questions (e.g. 5 × 20 = 100). Pass marks and percentages use that total.</li>
+        <li>The review screen shows which questions counted; the results table and CSV list any questions not counted.</li>
       </ul>
       <h3>Important limits</h3>
       <ul>

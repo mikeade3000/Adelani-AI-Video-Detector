@@ -141,11 +141,62 @@
     return { available: true, details: details, correct: correct, total: details.length, source: fromAgents.length ? 'agents' : 'text' };
   }
 
+  // "Answer any 5" / "Best of: 5" / "Count best 5" (before the first question).
+  var ANSWER_ANY = /^\s*(?:candidates\s+)?(?:answer\s+any|best\s+of|count\s+(?:the\s+)?best)\s*:?\s*(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/i;
+  var NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+
+  /** Main question number of an id: "5b" -> "5", "12" -> "12". */
+  function mainNumber(id) { var m = String(id).match(/^\d+/); return m ? m[0] : String(id); }
+
+  /** Group sub-parts (1a, 1b, 1c) under their main question (1), in rubric order. */
+  function questionGroups(questions) {
+    var groups = [];
+    var byNum = {};
+    (questions || []).forEach(function (q) {
+      var n = mainNumber(q.id);
+      if (!byNum[n]) { byNum[n] = { number: n, label: 'Q' + n, ids: [], max: 0 }; groups.push(byNum[n]); }
+      byNum[n].ids.push(q.id);
+      byNum[n].max += +q.max || 0;
+    });
+    return groups;
+  }
+
+  /**
+   * Total a script under the rubric's "Answer any N" rule: the N main questions
+   * with the highest marks count. marks: {questionId: mark}. Without the rule,
+   * every question counts. Returns {total, max, counted:[numbers], dropped:[numbers], perGroup}.
+   */
+  function bestOfTotal(rubric, marks) {
+    var groups = rubric.groups || questionGroups(rubric.questions);
+    var per = groups.map(function (g, i) {
+      var got = g.ids.reduce(function (t, id) { return t + (+marks[id] || 0); }, 0);
+      return { number: g.number, label: g.label, mark: got, max: g.max, order: i };
+    });
+    var n = rubric.answerAny;
+    if (!n || n >= per.length) {
+      return { total: per.reduce(function (t, p) { return t + p.mark; }, 0), max: per.reduce(function (t, p) { return t + p.max; }, 0),
+        counted: per.map(function (p) { return p.number; }), dropped: [], perGroup: per };
+    }
+    var ranked = per.slice().sort(function (a, b) { return b.mark - a.mark || b.max - a.max || a.order - b.order; });
+    var keep = ranked.slice(0, n);
+    var keepSet = {};
+    keep.forEach(function (p) { keepSet[p.number] = true; });
+    var maxima = per.map(function (p) { return p.max; }).sort(function (a, b) { return b - a; }).slice(0, n);
+    return {
+      total: keep.reduce(function (t, p) { return t + p.mark; }, 0),
+      max: maxima.reduce(function (t, m) { return t + m; }, 0),
+      counted: per.filter(function (p) { return keepSet[p.number]; }).map(function (p) { return p.number; }),
+      dropped: per.filter(function (p) { return !keepSet[p.number]; }).map(function (p) { return p.number; }),
+      perGroup: per
+    };
+  }
+
   function parseRubric(text) {
     var questions = [];
     var errors = [];
     var warnings = [];
     var q = null;
+    var answerAny = 0;
     var mode = null; // 'model' | 'keywords'
     var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
 
@@ -197,6 +248,12 @@
         return;
       }
       if (!q) {
+        var anyM = line.match(ANSWER_ANY);
+        if (anyM) {
+          var n = NUMBER_WORDS[anyM[1].toLowerCase()] || parseInt(anyM[1], 10);
+          if (n > 0) answerAny = n; else errors.push('Line ' + (idx + 1) + ': "Answer any" needs a number of questions of 1 or more.');
+          return;
+        }
         if (line.trim()) warnings.push('Line ' + (idx + 1) + ' ignored (it comes before the first question header).');
         return;
       }
@@ -252,7 +309,17 @@
     });
     finish();
     if (!questions.length) errors.push('No questions found. Start each question with a header such as "Q1 [5]".');
-    return { questions: questions, errors: errors, warnings: warnings };
+    var groups = questionGroups(questions);
+    if (answerAny && answerAny >= groups.length) {
+      warnings.push('"Answer any ' + answerAny + '" is ignored: the rubric has only ' + groups.length + ' question' + (groups.length === 1 ? '' : 's') + ', so every question counts.');
+      answerAny = 0;
+    }
+    if (answerAny) {
+      var maxima = groups.map(function (g) { return g.max; });
+      if (maxima.some(function (m) { return Math.abs(m - maxima[0]) > 1e-9; }))
+        warnings.push('"Answer any ' + answerAny + '": the questions are not all worth the same, so the total out of which a script is marked is the ' + answerAny + ' highest-value questions.');
+    }
+    return { questions: questions, errors: errors, warnings: warnings, answerAny: answerAny, groups: groups };
   }
 
   // --------------------------------------------------------- normalisation
@@ -559,6 +626,7 @@
   /** Write a parsed rubric back in the plain-text format parseRubric reads. */
   function serializeRubric(rubric, header) {
     var out = header ? [header, ''] : [];
+    if (rubric.answerAny) out.push('Answer any: ' + rubric.answerAny, '');
     (rubric.questions || []).forEach(function (q) {
       out.push('Q' + q.id + ' [' + (+q.max || 0) + ']' + (q.title ? ' ' + q.title.replace(/\s+/g, ' ').trim() : ''));
       if (q.type === 'calculation') out.push('Type: calculation');
@@ -699,6 +767,8 @@
     DEFAULT_SUBSTITUTIONS: DEFAULT_SUBSTITUTIONS,
     STOPWORDS: STOPWORDS,
     parseRubric: parseRubric,
+    questionGroups: questionGroups,
+    bestOfTotal: bestOfTotal,
     parseSubstitutions: parseSubstitutions,
     normalizeText: normalizeText,
     stem: stem,

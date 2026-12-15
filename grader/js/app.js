@@ -194,23 +194,26 @@ Keywords:
 
   function selected() { return state.scripts.find(s => s.id === state.selectedId) || null; }
   function qById(id) { return rubric.questions.find(q => q.id === id); }
-  function maxTotal() { return rubric.questions.reduce((t, q) => t + q.max, 0); }
+  function maxTotal() { return G.bestOfTotal(rubric, {}).max; }
 
   function effective(a) { return a.final !== null && a.final !== undefined ? a.final : (a.result ? a.result.suggested : 0); }
 
   function scriptTotals(s) {
-    let sug = 0, fin = 0, tool = 0;
+    const sugM = {}, finM = {}, toolM = {};
     rubric.questions.forEach(q => {
       const a = s.answers && s.answers[q.id];
       if (!a || !a.result) return;
-      sug += a.result.suggested;
-      fin += effective(a);
-      tool += a.originalSuggested !== undefined && a.originalSuggested !== null ? a.originalSuggested : a.result.suggested;
+      sugM[q.id] = a.result.suggested;
+      finM[q.id] = effective(a);
+      toolM[q.id] = a.originalSuggested !== undefined && a.originalSuggested !== null ? a.originalSuggested : a.result.suggested;
     });
-    const max = maxTotal();
+    // "Answer any N": each total counts the candidate's N best main questions.
+    const best = G.bestOfTotal(rubric, finM);
+    const sug = G.bestOfTotal(rubric, sugM).total, fin = best.total, tool = G.bestOfTotal(rubric, toolM).total;
+    const max = best.max;
     const pass = state.settings.passPct / 100 * max;
     const band = state.settings.bandPct / 100 * max;
-    return { suggested: sug, final: fin, tool: tool, max: max, pass: fin >= pass - 1e-9, nearPass: Math.abs(sug - pass) <= band + 1e-9, passMark: pass };
+    return { suggested: sug, final: fin, tool: tool, max: max, pass: fin >= pass - 1e-9, nearPass: Math.abs(sug - pass) <= band + 1e-9, passMark: pass, counted: best.counted, dropped: best.dropped, perGroup: best.perGroup };
   }
 
   // ------------------------------------------------------------ rubric
@@ -282,7 +285,9 @@ Keywords:
     msgs.innerHTML = '';
     if (rubric.errors.length) msgs.append(el('div', { class: 'notice err' }, el('strong', { text: 'Fix before marking:' }), el('ul', null, rubric.errors.map(e => el('li', { text: e })))));
     if (rubric.warnings.length) msgs.append(el('div', { class: 'notice warn' }, el('ul', null, rubric.warnings.map(e => el('li', { text: e })))));
-    $('rubricTotal').textContent = rubric.questions.length + ' question' + (rubric.questions.length === 1 ? '' : 's') + ' · ' + fmtMark(maxTotal()) + ' marks';
+    $('rubricTotal').textContent = rubric.answerAny
+      ? 'Best ' + rubric.answerAny + ' of ' + rubric.groups.length + ' questions count · ' + fmtMark(maxTotal()) + ' marks'
+      : rubric.questions.length + ' question' + (rubric.questions.length === 1 ? '' : 's') + ' · ' + fmtMark(maxTotal()) + ' marks';
     const pv = $('rubricPreview');
     pv.innerHTML = '';
     rubric.questions.forEach(q => {
@@ -912,6 +917,9 @@ Keywords:
     if (t.nearPass) flags.append(el('div', { class: 'notice warn' }, el('strong', { text: 'Re-mark in full: ' }), 'the suggested total (' + fmtMark(t.suggested) + ') is within ' + fmtMark(state.settings.bandPct / 100 * t.max) + (state.settings.bandPct / 100 * t.max === 1 ? ' mark' : ' marks') + ' of the pass mark. Errors near the pass mark change decisions.'));
     const counts = { red: 0, amber: 0 };
     rubric.questions.forEach(q => { const a = s.answers[q.id]; if (a && a.result && counts[a.result.confidence] !== undefined) counts[a.result.confidence]++; });
+    if (rubric.answerAny) flags.append(el('div', { class: 'small' }, el('strong', { text: 'Best ' + rubric.answerAny + ' of ' + rubric.groups.length + ' count: ' }),
+      t.perGroup.map(p => el('span', { class: 'chip' + (t.counted.includes(p.number) ? ' hit' : ''), title: t.counted.includes(p.number) ? 'Counted in the total' : 'Not counted (lower mark)' },
+        p.label + ' ' + fmtMark(p.mark) + '/' + fmtMark(p.max) + (t.counted.includes(p.number) ? '' : ' (not counted)')))));
     if (counts.red || counts.amber) flags.append(el('div', { class: 'small muted', text: 'Check first: ' + counts.red + ' red and ' + counts.amber + ' amber question(s).' }));
     if (!s.markersFound && rubric.questions.length > 1 && s.pages.every(p => p.assign === 'auto')) flags.append(el('div', { class: 'notice warn', text: 'No question markers (Q1, Question 2 …) were found. Assign pages to questions on the Scripts tab, or paste text into each question below.' }));
   }
@@ -1200,6 +1208,7 @@ Keywords:
       if (s.status === 'confirmed' && s.timeMs) times.push(s.timeMs / 60000);
       const flagsTxt = [];
       if (t.nearPass) flagsTxt.push('re-mark (near pass)');
+      if (t.dropped.length) flagsTxt.push('not counted: ' + t.dropped.map(n => 'Q' + n).join(', '));
       let reds = 0;
       body.append(el('tr', null,
         el('td', null, el('a', { href: '#', onclick: e => { e.preventDefault(); state.selectedId = s.id; switchTab('review'); }, text: s.name })),
@@ -1275,11 +1284,11 @@ Keywords:
 
   function wideCsv() {
     const qs = rubric.questions;
-    const rows = [['script'].concat(qs.map(q => q.label), ['total', 'max_total', 'percent', 'decision', 'remark_near_pass', 'status', 'marking_minutes'])];
+    const rows = [['script'].concat(qs.map(q => q.label), ['total', 'max_total', 'percent', 'decision', 'questions_counted', 'remark_near_pass', 'status', 'marking_minutes'])];
     reviewable().forEach(s => {
       const t = scriptTotals(s);
       rows.push([s.name].concat(qs.map(q => s.answers[q.id] ? effective(s.answers[q.id]) : ''),
-        [t.final, t.max, fmt(100 * t.final / t.max, 1), t.pass ? 'pass' : 'fail', t.nearPass ? 1 : 0, s.status, s.timeMs ? fmt(s.timeMs / 60000, 2) : '']));
+        [t.final, t.max, fmt(100 * t.final / t.max, 1), t.pass ? 'pass' : 'fail', t.counted.map(n => 'Q' + n).join(' '), t.nearPass ? 1 : 0, s.status, s.timeMs ? fmt(s.timeMs / 60000, 2) : '']));
     });
     return E.toCsv(rows);
   }
