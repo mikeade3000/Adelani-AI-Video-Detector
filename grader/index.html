@@ -300,11 +300,16 @@
               <select id="setOcrEngine"><option value="2">Engine 2 (better for handwriting)</option><option value="1">Engine 1</option><option value="3">Engine 3</option></select></div>
             <div class="notice warn small">With the cloud engine on, page images are sent to OCR.space. Check your institution's data-protection rules first.</div>
           </div>
+          <label class="check"><input type="checkbox" id="setSpell" /> Repair misread words (offline reader): a word that is not a real English word or a rubric term is replaced by the clearly closest one. Real words are never changed.</label>
           <div class="row"><button class="btn small" id="warmTesseract">Pre-load offline OCR model</button><span id="warmStatus" class="small muted"></span></div>
         </div>
         <div class="card">
           <h2>Handwriting boost (preprocessing)</h2>
           <label class="check"><input type="checkbox" id="ppEnabled" /> Enable preprocessing</label>
+          <label class="check"><input type="checkbox" id="ppRotate" /> Turn sideways or upside-down pages upright and straighten tilted ones</label>
+          <label class="check"><input type="checkbox" id="ppFlatten" /> Even out shadows and uneven lighting</label>
+          <label class="check"><input type="checkbox" id="ppRules" /> Erase ruled lines, margins and page edges</label>
+          <div class="field"><span>Resize handwriting so lines are this far apart (pixels; 0 = off)</span><input type="number" id="ppPitch" min="0" max="160" step="10" /></div>
           <label class="check"><input type="checkbox" id="ppInk" /> Keep pen ink only (fades blue/red printed ruled lines and margins)</label>
           <label class="check"><input type="checkbox" id="ppLines" /> Remove ruled lines (after binarisation)</label>
           <div class="field"><span>Median filter (speckle removal)</span><select id="ppMedian"><option value="0">off</option><option value="1">3 × 3</option><option value="2">5 × 5</option></select></div>
@@ -477,6 +482,7 @@ Steps:
 <script src="js/stats.js"></script>
 <script src="js/preprocess.js"></script>
 <script src="js/ocr.js"></script>
+<script src="js/spell.js"></script>
 <script src="js/store.js"></script>
 <script src="js/evaluation.js"></script>
 <script src="vendor/katex/katex.min.js"></script>

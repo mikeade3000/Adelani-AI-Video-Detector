@@ -79,3 +79,51 @@ test('horizontal rule removal keeps strokes that cross the line', () => {
   assert.strictEqual(out[4 * w + 20], 255);
   assert.strictEqual(out[4 * w + 100], 0);
 });
+
+// ------------------------------------------------ layout, lighting, rules
+function ruledPage(w, h, angleDeg, opts) {
+  const o = opts || {};
+  const g = new Uint8ClampedArray(w * h).fill(250);
+  const a = angleDeg * Math.PI / 180, cs = Math.cos(a), sn = Math.sin(a);
+  // "Text lines": dashes of ink every `pitch` pixels, rotated about the centre.
+  for (let ly = -h; ly < h; ly += o.pitch || 40) {
+    for (let lx = -w; lx < w; lx += 1) {
+      if (((lx + 1000) % 23) > 14) continue; // gaps between "letters"
+      for (let t = 0; t < 6; t++) {
+        const x = Math.round(w / 2 + lx * cs - (ly + t) * sn), y = Math.round(h / 2 + lx * sn + (ly + t) * cs);
+        if (x >= 0 && y >= 0 && x < w && y < h && Math.abs(lx) < w * 0.35) g[y * w + x] = 30;
+      }
+    }
+  }
+  return g;
+}
+
+test('analyseLayout finds sideways pages, tilt and line spacing', () => {
+  const up = P.analyseLayout(ruledPage(600, 800, 0), 600, 800);
+  assert.ok(Math.abs(up.rotate) < 1, 'upright: ' + up.rotate);
+  assert.ok(Math.abs(up.pitch - 40) <= 3, 'pitch ' + up.pitch);
+  const tilted = P.analyseLayout(ruledPage(600, 800, 5), 600, 800);
+  assert.ok(Math.abs(tilted.skew - 5) <= 0.5, 'skew ' + tilted.skew);
+  const side = P.analyseLayout(ruledPage(800, 600, 90), 800, 600);
+  assert.ok(side.vertical && Math.abs(Math.abs(side.rotate) - 90) <= 1, 'sideways: ' + side.rotate);
+});
+
+test('flattenBackground evens out a shadow without losing ink', () => {
+  const w = 300, h = 200, g = new Uint8ClampedArray(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) g[y * w + x] = 250 - Math.round(x / w * 120); // dark right side
+  for (let x = 40; x < 260; x++) g[100 * w + x] = 20;
+  const f = P.flattenBackground(g, w, h);
+  assert.ok(f[50 * w + 280] > 235 && f[50 * w + 10] > 235, 'paper is white on both sides');
+  assert.ok(f[100 * w + 250] < 80, 'ink stays dark');
+});
+
+test('eraseRules removes long rules but keeps strokes that cross them', () => {
+  const w = 400, h = 100, g = new Uint8ClampedArray(w * h).fill(255);
+  for (let x = 0; x < w; x++) { g[50 * w + x] = 180; g[51 * w + x] = 180; }   // ruled line
+  for (let y = 20; y < 80; y++) g[y * w + 200] = 20;                      // a letter stroke crossing it
+  for (let x = 100; x < 120; x++) g[30 * w + x] = 20;                    // a short dash (letter part)
+  const out = P.eraseRules(g, w, h);
+  assert.strictEqual(out[50 * w + 50], 255, 'rule erased');
+  assert.ok(out[50 * w + 200] < 255, 'crossing kept');
+  assert.strictEqual(out[30 * w + 110], 20, 'short marks kept');
+});

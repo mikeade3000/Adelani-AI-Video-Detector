@@ -82,7 +82,7 @@ Keywords:
     w: 0.5, theta: 0.8, tau: 0.1, step: 0.5, removeStopwords: true, stem: true,
     passPct: 50, bandPct: 10, segMode: 'strict',
     engine: 'tesseract', ocrSpaceEngine: '2',
-    method: 'formula3', readable: true,
+    method: 'formula3', readable: true, spellFix: true,
     w1: 0.3, w2: 0.3, w3: 0.4, capInaccurate: true,
     subs: G.DEFAULT_SUBSTITUTIONS,
     pp: Object.assign({}, P.DEFAULTS)
@@ -660,7 +660,17 @@ Keywords:
                 else if (m.status) setProgress(n / total, label + ': ' + m.status + (m.progress ? ' ' + Math.round(m.progress * 100) + '%' : ''));
               }
             });
+            // Offline reader: repair words it misread by a letter or two (never changes real words).
+            let fixes = null;
+            if (res.chosen.engine === 'tesseract' && state.settings.spellFix && window.GraderSpell) {
+              try {
+                await window.GraderSpell.load('vendor/words/en-words.txt');
+                const fixed = window.GraderSpell.correctText(res.chosen.text, new Set(Object.keys(vocab)));
+                if (fixed.changes.length) { fixes = fixed.changes; res.chosen.rawText = res.chosen.text; res.chosen.text = fixed.text; res.chosen.dictRatio = G.dictionaryRatio(fixed.text, vocab, subsMap); }
+              } catch (e) { console.warn('Word repair unavailable:', e.message); }
+            }
             p.ocr = {
+              rawText: res.chosen.rawText || '', fixes: fixes, layout: pc.layout || null, flipped: !!res.chosen.flipped,
               text: res.chosen.text, engine: res.chosen.engine, dictRatio: res.chosen.dictRatio,
               readable: res.chosen.readable || '', legibility: res.chosen.legibility || null, notes: res.chosen.notes || '',
               candidates: res.candidates.map(c => ({ engine: c.engine, dictRatio: c.dictRatio, error: c.error || null, text: c.text || '' }))
@@ -742,6 +752,8 @@ Keywords:
               el('button', { class: 'btn small danger', title: 'Remove page', disabled: s.status === 'confirmed', onclick: () => { if (!confirm('Remove this page?')) return; s.pages.splice(pi, 1); ST.deleteBlob(p.id); ST.deleteBlob(p.id + ':proc'); dropUrl(p.id); if (!s.pages.length) { state.scripts.splice(si, 1); } else if (s.status === 'review') compileScript(s); save(); renderScripts(); updateCounts(); } }, '✕')
             ),
             p.ocr ? el('details', null, el('summary', { text: 'OCR text' }), el('div', { class: 'ocr-text', text: p.ocr.text || '(empty)' }),
+              p.ocr.layout && (p.ocr.layout.rotate || p.ocr.flipped) ? el('div', { class: 'small muted', text: (Math.abs(p.ocr.layout.rotate || 0) > 45 ? 'Page was sideways; turned upright to read it' : p.ocr.flipped ? 'Page was upside down; turned upright to read it' : 'Page was tilted') + (p.ocr.layout.skew ? ' (straightened by ' + fmt(Math.abs(p.ocr.layout.skew), 1) + '°)' : '') + '.' }) : null,
+              p.ocr.fixes && p.ocr.fixes.length ? el('div', { class: 'small muted', title: p.ocr.fixes.map(f => f.from + ' → ' + f.to).join(', ') }, p.ocr.fixes.length + ' misread word' + (p.ocr.fixes.length === 1 ? '' : 's') + ' repaired: ' + p.ocr.fixes.slice(0, 6).map(f => f.from + ' → ' + f.to).join(', ') + (p.ocr.fixes.length > 6 ? ' …' : '')) : null,
               p.ocr.candidates && p.ocr.candidates.length > 1 ? el('div', { class: 'small muted' }, p.ocr.candidates.map(c => engineName(c.engine) + ': ' + (c.error ? 'error' : pct(c.dictRatio, 0))).join(' · ')) : null) : null
           )));
       });
@@ -1574,9 +1586,9 @@ Keywords:
     ['setStop', 'removeStopwords', 'bool'], ['setStem', 'stem', 'bool'], ['setPass', 'passPct', 'num'], ['setBand', 'bandPct', 'num'],
     ['setSeg', 'segMode', 'str'], ['setSubs', 'subs', 'str'], ['setEngine', 'engine', 'str'], ['setOcrEngine', 'ocrSpaceEngine', 'str'],
     ['setMethod', 'method', 'str'], ['setReadable', 'readable', 'bool'],
-    ['setW1', 'w1', 'num'], ['setW2', 'w2', 'num'], ['setW3', 'w3', 'num'], ['setCap', 'capInaccurate', 'bool']
+    ['setW1', 'w1', 'num'], ['setW2', 'w2', 'num'], ['setW3', 'w3', 'num'], ['setCap', 'capInaccurate', 'bool'], ['setSpell', 'spellFix', 'bool']
   ];
-  const ppBindings = [['ppEnabled', 'enabled', 'bool'], ['ppInk', 'inkOnly', 'bool'], ['ppLines', 'removeLines', 'bool'], ['ppMedian', 'median', 'num'], ['ppContrast', 'contrast', 'num'], ['ppSharpen', 'sharpen', 'num'], ['ppBinarize', 'binarize', 'str'], ['ppClosing', 'closing', 'num']];
+  const ppBindings = [['ppEnabled', 'enabled', 'bool'], ['ppRotate', 'autoRotate', 'bool'], ['ppFlatten', 'flatten', 'bool'], ['ppRules', 'eraseRules', 'bool'], ['ppPitch', 'targetPitch', 'num'], ['ppInk', 'inkOnly', 'bool'], ['ppLines', 'removeLines', 'bool'], ['ppMedian', 'median', 'num'], ['ppContrast', 'contrast', 'num'], ['ppSharpen', 'sharpen', 'num'], ['ppBinarize', 'binarize', 'str'], ['ppClosing', 'closing', 'num']];
 
   function engineOptions() {
     const sel = $('setEngine');

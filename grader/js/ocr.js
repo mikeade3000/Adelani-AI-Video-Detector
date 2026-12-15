@@ -176,13 +176,34 @@
     return tWorker;
   }
 
+  function rotated180(canvas) {
+    var c = document.createElement('canvas');
+    c.width = canvas.width; c.height = canvas.height;
+    var ctx = c.getContext('2d');
+    ctx.translate(c.width, c.height);
+    ctx.rotate(Math.PI);
+    ctx.drawImage(canvas, 0, 0);
+    return c;
+  }
+
+  // Below this mean word confidence the page may be upside down, so try it turned round.
+  var FLIP_CHECK_BELOW = 0.72;
+
   function tesseractRecognize(canvas, onProgress) {
     return getTesseract().then(function (w) {
       tProgress = onProgress || null;
-      return w.recognize(canvas).then(function (res) {
-        tProgress = null;
-        return { engine: 'tesseract', text: res.data.text || '', confidence: res.data.confidence / 100 };
-      });
+      var read = function (c) {
+        return w.recognize(c).then(function (res) {
+          return { engine: 'tesseract', text: res.data.text || '', confidence: (res.data.confidence || 0) / 100 };
+        });
+      };
+      return read(canvas).then(function (first) {
+        if (first.confidence >= FLIP_CHECK_BELOW) return first;
+        return read(rotated180(canvas)).then(function (second) {
+          if (second.confidence > first.confidence + 0.08) { second.flipped = true; return second; }
+          return first;
+        });
+      }).then(function (r) { tProgress = null; return r; }, function (e) { tProgress = null; throw e; });
     });
   }
 
