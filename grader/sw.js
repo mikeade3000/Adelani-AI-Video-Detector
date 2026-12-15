@@ -4,7 +4,7 @@
  * first visit, then serve them from the cache (network first for the app's
  * own HTML/JS so updates arrive when online).
  */
-const CACHE = 'hwgrader-v11';
+const CACHE = 'hwgrader-v12';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'icon.svg', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/protect.js', 'js/words.js', 'js/scoring.js', 'js/stats.js', 'js/preprocess.js', 'js/ocr.js', 'js/spell.js', 'js/store.js', 'js/evaluation.js', 'js/auth.js', 'js/app.js',

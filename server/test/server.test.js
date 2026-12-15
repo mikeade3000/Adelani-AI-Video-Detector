@@ -18,6 +18,7 @@ const fake = http.createServer((req, res) => {
     const sys = j.system || '';
     let out;
     if (/read photographed/.test(sys)) out = { transcription: 'Q1 confidentiallity keeps data secrit', readable: 'Q1 Confidentiality keeps data secret.', legibility: 'fair', notes: '' };
+    else if (/sort a student's handwritten examination script/.test(sys)) out = { assignments: [{ question_id: 'Q3a', transcription_lines: [{ from: 2, to: 3 }], readable_lines: [{ from: 2, to: 2 }] }, { question_id: '1', transcription_lines: [{ from: 3, to: 5 }, { from: 99, to: 120 }], readable_lines: [] }, { question_id: '9z', transcription_lines: [{ from: 6, to: 6 }], readable_lines: [] }], notes: ['Q1 continues on page 2'] };
     else if (/experienced university examiner/.test(sys)) out = { criteria: [{ point: 'Confidentiality', awarded: 2.3, available: 3, evidence: 'keeps data secret' }], mark: 2.3, accuracy: 0.9, inaccuracies: ['Says availability means secrecy; it means access when needed.'], final_answers: /calculation/.test(JSON.stringify(j.messages)) ? [{ label: 'x', value_text: '5' }] : [], method_marks: /calculation/.test(JSON.stringify(j.messages)) ? 1 : 0, rationale: 'Defines confidentiality only.', feedback: 'Also cover integrity.', confidence: 'medium' };
     else out = { questions: [{ label: 'Q1', max_mark: 5, title: 'CIA triad', model_answer: 'Confidentiality keeps data secret.\nQ2 should not become a header.', keyword_groups: [['confidentiality', 'secrecy'], ['integrity']], type: 'prose', final_answer: '', tolerance: '', units: '', steps: [] }, { label: '2', max_mark: 3, title: 'Solve 3x + 7 = 22', model_answer: '$3x = 15$ so $x = 5$', keyword_groups: [], type: 'calculation', final_answer: 'x = 5', tolerance: '0.01', units: '', steps: [{ marks: 1, description: 'Subtracts 7 from both sides' }] }], answer_any: 1, warnings: ['Question 3 is a calculation and was skipped.'], suggestions: [{ question_label: '1', kind: 'add_alternatives', summary: 'Accept "privacy" for confidentiality', reason: 'Students often say privacy.', keywords: ['privacy'], group_number: 1, max_mark: 0, model_answer: '' }] };
     res.setHeader('content-type', 'application/json');
@@ -206,6 +207,17 @@ test('marking guide (Word file) becomes a rubric the browser parser accepts', as
   assert.deepStrictEqual(parsed.questions[1].steps, [{ marks: 1, text: 'Subtracts 7 from both sides' }]);
   assert.strictEqual(parsed.questions[0].max, 5);
   assert.deepStrictEqual(parsed.questions[0].keywordGroups, [['confidentiality', 'secrecy'], ['integrity']]);
+});
+
+test('the agents sort a script into rubric questions by line numbers', async () => {
+  calls.length = 0;
+  const r = await lecturer('POST', 'ai/map', { questions: [{ id: '1', label: '1', title: 'CIA' }, { id: '3a', label: '3a', title: 'Variable' }], transcription: ['=== Page 1 ===', 'Question Three (a)', 'A variable is a named location', 'Q1 confidentiality', 'keeps data secret'], readable: ['=== Page 1 ===', 'Question Three (a): A variable is a named location.'] });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  assert.match(calls[0].body.messages[0].content[0].text, /3\| A variable is a named location/);
+  // Unknown ids are dropped, out-of-range lines clipped, and no line goes to two questions.
+  assert.deepStrictEqual(r.json.assignments, [{ id: '3a', transcriptionLines: [2, 3], readableLines: [2] }, { id: '1', transcriptionLines: [4, 5], readableLines: [] }]);
+  assert.deepStrictEqual(r.json.notes, ['Q1 continues on page 2']);
+  assert.strictEqual((await lecturer('POST', 'ai/map', { questions: [], transcription: ['x'] })).status, 400);
 });
 
 test('bad AI inputs are rejected before reaching Claude', async () => {

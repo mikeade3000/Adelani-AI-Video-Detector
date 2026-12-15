@@ -553,40 +553,91 @@
 
   // ------------------------------------------------- answer segmentation
 
-  var MARKER_STRICT = /^\s*[(\[]?\s*(?:q{1,2}|qn|ques|question|qu)\s*\.?\s*(?:no\.?\s*)?([0-9lI|oO]{1,2}[a-z]?)\s*[)\].:\-–]?\s*/i;
-  var MARKER_LOOSE = /^\s*[(\[]?\s*([0-9]{1,2}[a-z]?)\s*[)\].:]\s*/i;
+  var NUM_WORD = 'one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty';
+  var NUM_VALUE = {};
+  NUM_WORD.split('|').forEach(function (w, i) { NUM_VALUE[w] = String(i + 1); });
+  // "Q3", "Qn. 3", "Question Three", "QUESTION 2(b)", "Q.4 a)", "Qtn 5", "No. 6"
+  var MARKER_STRICT = new RegExp('^\\s*[(\\[]?\\s*(q{1,2}|qn|qns|qtn|ques|quest|question|qu|no)(?![a-z])\\s*[.:]?\\s*(?:no\\.?\\s*)?(' + NUM_WORD + '|[0-9lI|oO]{1,2})(?![0-9])' +
+    '(?:\\s*[.(\\[]?\\s*([a-h])(?![a-z])\\s*[)\\].]?)?\\s*[)\\].:\\-–]?\\s*', 'i');
+  // "3(a)", "3a)", "3.b.", "3 (c)" at the start of a line.
+  var MARKER_COMBO = /^\s*[(\[]?\s*([0-9]{1,2})\s*\.?\s*[(\[]?\s*([a-h])\s*[)\].]\s*/i;
+  // "(a)", "a)", "[b]" or "c." at the start of a line: a part of the current question.
+  var MARKER_PART = /^\s*(?:[(\[]\s*([a-h])\s*[)\]]|([a-h])\s*\)|([a-h])\.(?=\s|$))\s*/i;
+  // Bare "3." or "4)" (loose mode only).
+  var MARKER_LOOSE = /^\s*[(\[]?\s*([0-9]{1,2})([a-h])?\s*[)\].:]\s*/i;
 
   function cleanId(s) {
-    return s.replace(/[lI|]/g, '1').replace(/[oO]/g, '0').replace(/^0+(?=\d)/, '').toLowerCase();
+    s = String(s).toLowerCase();
+    if (NUM_VALUE[s]) return NUM_VALUE[s];
+    return s.replace(/[li|]/g, '1').replace(/o/g, '0').replace(/^0+(?=\d)/, '');
   }
 
   /**
-   * Split OCR text into per-question answers using "Q1"/"Question 2" markers
-   * (strict) or also bare "3." / "4)" numbers (loose). Each marker is used once.
+   * Split OCR text into per-question answers. Students answer in any order, so
+   * every marker is matched to its rubric question wherever it appears:
+   * "Q1"/"Question Three"/"Qn 2(b)", "3(a)", and "(a)"/"b)" lines under the
+   * current question. A question that comes back later ("Q2 continued")
+   * continues its answer. mode 'loose' also accepts bare "3." / "4)" numbers
+   * (each once, as they also start list items). Returns {answers, unassigned,
+   * markersFound}.
    */
   function segmentAnswers(text, questionIds, mode) {
     var ids = {};
-    questionIds.forEach(function (id) { ids[id] = true; });
+    var byMain = {};
+    questionIds.forEach(function (id) {
+      ids[id] = true;
+      var m = String(id).match(/^(\d+)([a-z]?)$/);
+      if (m) (byMain[m[1]] = byMain[m[1]] || []).push(id);
+    });
     var out = {};
     var unassigned = [];
-    var current = null;
+    var current = null, currentMain = null;
     var found = 0;
-    String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function (line) {
-      var m = line.match(MARKER_STRICT);
-      if (!m && mode === 'loose') m = line.match(MARKER_LOOSE);
-      if (m) {
-        var id = cleanId(m[1]);
-        if (ids[id] && out[id] === undefined) {
-          current = id;
-          out[id] = '';
-          found++;
-          line = line.slice(m[0].length);
-        }
+    var looseSeen = {};
+
+    function resolve(main, letter) {
+      if (letter) {
+        letter = letter.toLowerCase();
+        if (ids[main + letter]) return main + letter;
+        if (ids[main]) return main;
+        return null;
       }
-      if (current) out[current] += line + '\n';
+      if (ids[main]) return main;
+      return byMain[main] ? byMain[main][0] : null;
+    }
+    function start(id, main) {
+      current = id;
+      currentMain = main;
+      if (out[id] === undefined) out[id] = '';
+      found++;
+    }
+
+    String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function (line) {
+      var m, id = null, main, rest = line;
+      if ((m = line.match(MARKER_STRICT)) && !(/^no$/i.test(m[1]) && NUM_VALUE[m[2].toLowerCase()])) {
+        main = cleanId(m[2]);
+        id = resolve(main, m[3]);
+        if (id) { start(id, main); rest = line.slice(m[0].length); }
+      }
+      if (!id && (m = line.match(MARKER_COMBO))) {
+        main = cleanId(m[1]);
+        id = resolve(main, m[2]);
+        if (id) { start(id, main); rest = line.slice(m[0].length); }
+      }
+      if (!id && currentMain && (m = line.match(MARKER_PART))) {
+        var letter = (m[1] || m[2] || m[3]).toLowerCase();
+        // "a." could start an ordinary sentence ("a. b. c." lists aside); only switch when that part exists.
+        if (ids[currentMain + letter]) { id = currentMain + letter; start(id, currentMain); rest = line.slice(m[0].length); }
+      }
+      if (!id && mode === 'loose' && (m = line.match(MARKER_LOOSE))) {
+        main = cleanId(m[1]);
+        var lid = resolve(main, m[2]);
+        if (lid && !looseSeen[lid]) { looseSeen[lid] = true; id = lid; start(lid, main); rest = line.slice(m[0].length); }
+      }
+      if (current) out[current] += (out[current] && id ? '\n' : '') + rest + '\n';
       else unassigned.push(line);
     });
-    Object.keys(out).forEach(function (k) { out[k] = out[k].trim(); });
+    Object.keys(out).forEach(function (k) { out[k] = out[k].replace(/\n{3,}/g, '\n\n').trim(); });
     var rest = unassigned.join('\n').trim();
     if (!found && questionIds.length === 1) {
       out[questionIds[0]] = rest;

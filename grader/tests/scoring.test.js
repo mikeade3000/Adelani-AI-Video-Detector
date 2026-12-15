@@ -118,3 +118,38 @@ test('dictionary ratio separates clean text from OCR garbage', () => {
   assert.ok(clean > 0.8, String(clean));
   assert.ok(junk < 0.3, String(junk));
 });
+
+test('answers in any order, sub-parts on their own lines, number words and returns to a question', () => {
+  const ids = ['1a', '1b', '2', '3a', '3b', '3c', '5'];
+  const text = [
+    'Name: Okello',
+    'Question Three',
+    '(a) A variable is a named memory location.',
+    '(i) it stores a value',
+    '(ii) the value can change',
+    'b) A compiler translates source code.',
+    'Qn 1(b) Recursion calls itself.',
+    'Q5. Binary search halves the list.',
+    'a. this line is not a part switch because Q5 has no parts',
+    '3(c) Syntax errors break the rules.',
+    'Q.1a Inheritance reuses a base class.',
+    'No one forgets the base case.',
+    'Question 3 (b) continued: it reports errors.'
+  ].join('\n');
+  const s = G.segmentAnswers(text, ids, 'strict');
+  assert.strictEqual(s.unassigned, 'Name: Okello');
+  assert.ok(s.answers['3a'].startsWith('A variable') && s.answers['3a'].includes('(ii) the value can change'), 'roman numerals stay in their part');
+  assert.ok(s.answers['3b'].startsWith('A compiler') && s.answers['3b'].includes('continued: it reports errors.'), 'a question can be continued later');
+  assert.strictEqual(s.answers['1b'], 'Recursion calls itself.');
+  assert.ok(s.answers['5'].includes('a. this line is not a part switch'));
+  assert.strictEqual(s.answers['3c'], 'Syntax errors break the rules.');
+  assert.ok(s.answers['1a'].startsWith('Inheritance') && s.answers['1a'].includes('No one forgets'), '"No one" is not a question number');
+  assert.strictEqual(s.answers['2'], undefined);
+});
+
+test('a whole-question marker goes to the first sub-part; a part marker for a question without parts is ignored', () => {
+  const s = G.segmentAnswers('Q2\nintro line\n(b) second part\nQ4 (a) whole\n', ['2a', '2b', '4'], 'strict');
+  assert.strictEqual(s.answers['2a'], 'intro line');
+  assert.strictEqual(s.answers['2b'], 'second part');
+  assert.strictEqual(s.answers['4'], 'whole');
+});

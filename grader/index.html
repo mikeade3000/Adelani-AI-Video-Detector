@@ -274,6 +274,7 @@
         <div class="field"><span>Question markers</span>
           <select id="setSeg"><option value="strict">Strict: "Q1", "Question 2", "Qn 3"</option><option value="loose">Loose: also bare numbers "1.", "2)"</option></select>
           <small>How answers are split when a page is not assigned to a specific question.</small></div>
+        <label class="check hidden" data-needs="server-ai"><input type="checkbox" id="setAiMap" /> Let Adelani Super Intelligent Agents sort answers into questions (students may answer in any order, continue answers elsewhere or leave numbers out). Uses the question numbers above when the agents are not reading.</label>
         <div class="field"><span>OCR substitution list</span><textarea id="setSubs" class="code" rows="6" spellcheck="false"></textarea><small>One per line: <code>wrong => right</code>. Applied to words before scoring.</small></div>
         <div class="row"><button class="btn" id="resetSettings">Restore defaults</button></div>
       </div>

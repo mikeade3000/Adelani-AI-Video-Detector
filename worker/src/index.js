@@ -287,6 +287,17 @@ async function handleApi(request, env, ctx) {
       return json({ mark: out.mark, accuracy: Math.max(0, Math.min(1, Number(out.accuracy) || 0)), inaccuracies: out.inaccuracies, finalAnswers: out.final_answers || [], methodMarks: Math.max(0, Number(out.method_marks) || 0), criteria: out.criteria, rationale: out.rationale, feedback: out.feedback, confidence: out.confidence });
     }
 
+    if (path === '/api/ai/map') {
+      const B = await body(request);
+      const qs = Array.isArray(B.questions) ? B.questions.slice(0, 300).map(q => ({ id: String(q && q.id || '').toLowerCase().replace(/[^0-9a-z]/g, '').slice(0, 10), label: String(q && q.label || '').slice(0, 20), title: String(q && q.title || '').replace(/\s+/g, ' ').slice(0, 200) })).filter(q => q.id) : [];
+      const lines = v => Array.isArray(v) ? v.slice(0, 6000).map(l => String(l).slice(0, 2000)) : [];
+      const transcription = lines(B.transcription), readable = lines(B.readable);
+      if (!qs.length || !transcription.length || transcription.join('\n').length + readable.join('\n').length > 300000) throw new HttpError(400, 'Send the rubric questions and the script text.');
+      const out = await ai.mapAnswers({ questions: qs, transcription, readable });
+      ctx.waitUntil(record(env, me.id, 'map', out.usage));
+      return json({ assignments: out.assignments, notes: out.notes });
+    }
+
     if (path === '/api/ai/rubric') {
       const { file, mediaType, filename, text } = await body(request);
       if (text !== undefined) {

@@ -82,7 +82,7 @@ Keywords:
     w: 0.5, theta: 0.8, tau: 0.1, step: 0.5, removeStopwords: true, stem: true,
     passPct: 50, bandPct: 10, segMode: 'strict',
     engine: 'tesseract', ocrSpaceEngine: '2',
-    method: 'formula3', readable: true, spellFix: true,
+    method: 'formula3', readable: true, spellFix: true, aiMap: true,
     w1: 0.3, w2: 0.3, w3: 0.4, capInaccurate: true,
     subs: G.DEFAULT_SUBSTITUTIONS,
     pp: Object.assign({}, P.DEFAULTS)
@@ -106,7 +106,7 @@ Keywords:
   if (SRV.enabled && state.settings.engine === 'claude') state.settings.engine = serverAI ? 'server' : 'tesseract';
   // Sessions started before the agents were switched on kept the offline reader,
   // which cannot read cursive; move them to the agents once (Settings can change it back).
-  if (serverAI && !state.settings.agentsAdopted) { if (state.settings.engine === 'tesseract') state.settings.engine = 'server'; state.settings.agentsAdopted = true; }
+  if (serverAI && !state.settings.agentsAdopted2) { if (state.settings.engine === 'tesseract') state.settings.engine = 'server'; state.settings.agentsAdopted = state.settings.agentsAdopted2 = true; }
   // The three-part formula became the default marking method; move earlier sessions over once.
   if (!state.settings.formula3Adopted) { if (state.settings.method === 'ai') state.settings.method = 'formula3'; state.settings.formula3Adopted = true; }
   const useAIMarking = () => serverAI && (state.settings.method === 'ai' || state.settings.method === 'formula3');
@@ -477,8 +477,77 @@ Keywords:
   }
 
   /** Build per-question answers from page OCR text (assigned pages + marker segmentation). */
+  // ------------------------------------------------------------ answers → questions
+
+  const PAGE_HEAD = /^=== Page \d+ ===$/;
+  const isAutoPage = (p, ids) => !(p.assign && p.assign !== 'auto' && ids.includes(p.assign));
+
+  /** Lines of the pages not assigned by hand, with a header line per page (for the agents' map). */
+  function autoLines(s, field) {
+    const ids = rubric.questions.map(q => q.id);
+    const lines = [];
+    s.pages.forEach((p, i) => {
+      if (!isAutoPage(p, ids)) return;
+      lines.push('=== Page ' + (i + 1) + ' ===');
+      String(p.ocr ? (p.ocr[field] || '') : '').replace(/\r\n?/g, '\n').split('\n').forEach(l => lines.push(l));
+    });
+    return lines;
+  }
+
+  function hashStr(t) { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36) + ':' + t.length; }
+  function mapKey(s) {
+    return hashStr(JSON.stringify([rubric.questions.map(q => q.id), autoLines(s, 'text'), autoLines(s, 'readable')]));
+  }
+
+  // The agents sort the script into the rubric's questions when the agents read it:
+  // students answer in any order, continue answers elsewhere and leave numbers out.
+  const canAIMap = s => serverAI && state.settings.aiMap !== false && s.pages.some(p => p.ocr && p.ocr.engine === 'server');
+
+  async function mapScript(s) {
+    if (!canAIMap(s)) return false;
+    const t = autoLines(s, 'text');
+    if (!t.some(l => l.trim() && !PAGE_HEAD.test(l))) { s.aiMap = null; return false; }
+    const r = s.pages.some(p => p.ocr && p.ocr.readable) ? autoLines(s, 'readable') : [];
+    const res = await SRV.api('ai/map', {
+      questions: rubric.questions.map(q => ({ id: q.id, label: q.label.replace(/^Q/i, ''), title: q.title || '' })),
+      transcription: t, readable: r
+    });
+    s.aiMap = { key: mapKey(s), assignments: res.assignments || [], notes: res.notes || [], at: Date.now() };
+    return true;
+  }
+
+  /** Rebuild the answers, asking the agents to sort the script first when they can. */
+  async function remapAndCompile(s, quiet) {
+    compileScript(s);
+    if (!canAIMap(s)) return;
+    try {
+      if (!quiet) toast('Adelani Super Intelligent Agents are sorting the answers into questions…');
+      await mapScript(s);
+      compileScript(s);
+    } catch (e) {
+      if (SRV.handleAuthError) SRV.handleAuthError(e);
+      toast('Could not sort answers with the agents (' + e.message + '); question numbers were used instead.', 7000);
+    }
+    save();
+    if (s.id === state.selectedId) renderReview();
+    renderScripts();
+  }
+
   function compileScript(s) {
     const ids = rubric.questions.map(q => q.id);
+    const aiMap = s.aiMap && s.aiMap.key === mapKey(s) ? s.aiMap : null;
+    const fromMap = field => {
+      const lines = autoLines(s, field), key = field === 'text' ? 'transcriptionLines' : 'readableLines';
+      const answers = {}, used = new Set();
+      aiMap.assignments.forEach(a => {
+        const ls = (a[key] || []).filter(n => n >= 1 && n <= lines.length && !used.has(n));
+        ls.forEach(n => used.add(n));
+        const txt = ls.map(n => lines[n - 1]).filter(l => !PAGE_HEAD.test(l)).join('\n').trim();
+        if (txt) answers[a.id] = txt;
+      });
+      const unassigned = lines.filter((l, i) => !used.has(i + 1) && !PAGE_HEAD.test(l)).join('\n').trim();
+      return { answers: answers, unassigned: unassigned, markersFound: Object.keys(answers).length };
+    };
     const split = field => {
       const assigned = {};
       const auto = [];
@@ -487,7 +556,7 @@ Keywords:
         if (p.assign && p.assign !== 'auto' && ids.includes(p.assign)) assigned[p.assign] = (assigned[p.assign] ? assigned[p.assign] + '\n' : '') + t;
         else auto.push(t);
       });
-      const seg = G.segmentAnswers(auto.join('\n'), ids, state.settings.segMode);
+      const seg = aiMap ? fromMap(field) : G.segmentAnswers(auto.join('\n'), ids, state.settings.segMode);
       seg.per = {};
       ids.forEach(id => { seg.per[id] = [assigned[id], seg.answers[id]].filter(Boolean).join('\n').trim(); });
       return seg;
@@ -508,6 +577,7 @@ Keywords:
     });
     s.unassigned = (useReadable ? readable : seg).unassigned;
     s.markersFound = seg.markersFound;
+    s.mappedBy = aiMap ? 'agents' : 'markers';
   }
 
   // ------------------------------------------------------------ privacy & status
@@ -687,6 +757,10 @@ Keywords:
         }
         const finished = s.pages.every(p => p.ocr);
         if (finished) {
+          if (canAIMap(s) && !stopRequested) {
+            setProgress(n / total, s.name + ': sorting the answers into the rubric questions…');
+            try { await mapScript(s); } catch (e) { if (SRV.handleAuthError) SRV.handleAuthError(e); toast(s.name + ': could not sort answers with the agents (' + e.message + '); question numbers were used instead.', 7000); }
+          }
           compileScript(s);
           s.status = 'review';
           if (!state.selectedId) state.selectedId = s.id;
@@ -737,7 +811,7 @@ Keywords:
         const img = el('img', { alt: p.name, loading: 'lazy', onclick: () => openPage(s, pi) });
         blobUrl(p.id).then(u => { if (u) img.src = u; });
         img.style.transform = 'rotate(' + p.rotation + 'deg)';
-        const sel = el('select', { 'aria-label': 'Question for this page', disabled: s.status === 'confirmed', onchange: e => { p.assign = e.target.value; if (s.status === 'review') { compileScript(s); toast('Answers rebuilt from OCR text.'); } save(); } },
+        const sel = el('select', { 'aria-label': 'Question for this page', disabled: s.status === 'confirmed', onchange: e => { p.assign = e.target.value; if (s.status === 'review') { remapAndCompile(s, true); toast('Answers rebuilt from OCR text.'); } save(); } },
           qOpts.map(([v, t]) => el('option', { value: v, text: t, selected: p.assign === v })));
         const ocrInfo = p.ocr
           ? el('span', { class: 'badge ' + (p.ocr.dictRatio >= 0.75 ? 'green' : p.ocr.dictRatio >= 0.5 ? 'amber' : 'red'), title: 'Share of recognisable words', text: engineName(p.ocr.engine) + ' · ' + pct(p.ocr.dictRatio, 0) })
@@ -748,8 +822,8 @@ Keywords:
             sel,
             el('div', { class: 'row' },
               el('button', { class: 'btn small', title: 'Rotate 90°', disabled: s.status === 'confirmed', onclick: () => { p.rotation = (p.rotation + 90) % 360; p.ocr = null; if (s.status === 'review') s.status = 'new'; save(); renderScripts(); } }, '⟳'),
-              pi > 0 ? el('button', { class: 'btn small', title: 'Move earlier', disabled: s.status === 'confirmed', onclick: () => { s.pages.splice(pi - 1, 0, s.pages.splice(pi, 1)[0]); if (s.status === 'review') compileScript(s); save(); renderScripts(); } }, '◀') : null,
-              el('button', { class: 'btn small danger', title: 'Remove page', disabled: s.status === 'confirmed', onclick: () => { if (!confirm('Remove this page?')) return; s.pages.splice(pi, 1); ST.deleteBlob(p.id); ST.deleteBlob(p.id + ':proc'); dropUrl(p.id); if (!s.pages.length) { state.scripts.splice(si, 1); } else if (s.status === 'review') compileScript(s); save(); renderScripts(); updateCounts(); } }, '✕')
+              pi > 0 ? el('button', { class: 'btn small', title: 'Move earlier', disabled: s.status === 'confirmed', onclick: () => { s.pages.splice(pi - 1, 0, s.pages.splice(pi, 1)[0]); if (s.status === 'review') remapAndCompile(s, true); save(); renderScripts(); } }, '◀') : null,
+              el('button', { class: 'btn small danger', title: 'Remove page', disabled: s.status === 'confirmed', onclick: () => { if (!confirm('Remove this page?')) return; s.pages.splice(pi, 1); ST.deleteBlob(p.id); ST.deleteBlob(p.id + ':proc'); dropUrl(p.id); if (!s.pages.length) { state.scripts.splice(si, 1); } else if (s.status === 'review') remapAndCompile(s, true); save(); renderScripts(); updateCounts(); } }, '✕')
             ),
             p.ocr ? el('details', null, el('summary', { text: 'OCR text' }), el('div', { class: 'ocr-text', text: p.ocr.text || '(empty)' }),
               p.ocr.layout && (p.ocr.layout.rotate || p.ocr.flipped) ? el('div', { class: 'small muted', text: (Math.abs(p.ocr.layout.rotate || 0) > 45 ? 'Page was sideways; turned upright to read it' : p.ocr.flipped ? 'Page was upside down; turned upright to read it' : 'Page was tilted') + (p.ocr.layout.skew ? ' (straightened by ' + fmt(Math.abs(p.ocr.layout.skew), 1) + '°)' : '') + '.' }) : null,
@@ -934,11 +1008,14 @@ Keywords:
     flags.innerHTML = '';
     if (t.nearPass) flags.append(el('div', { class: 'notice warn' }, el('strong', { text: 'Re-mark in full: ' }), 'the suggested total (' + fmtMark(t.suggested) + ') is within ' + fmtMark(state.settings.bandPct / 100 * t.max) + (state.settings.bandPct / 100 * t.max === 1 ? ' mark' : ' marks') + ' of the pass mark. Errors near the pass mark change decisions.'));
     const counts = { red: 0, amber: 0 };
-    rubric.questions.forEach(q => { const a = s.answers[q.id]; if (a && a.result && counts[a.result.confidence] !== undefined) counts[a.result.confidence]++; });
+    rubric.questions.forEach(q => { const a = s.answers[q.id]; if (a && a.result && (a.text || '').trim() && counts[a.result.confidence] !== undefined) counts[a.result.confidence]++; });
     if (rubric.answerAny) flags.append(el('div', { class: 'small' }, el('strong', { text: 'Best ' + rubric.answerAny + ' of ' + rubric.groups.length + ' count: ' }),
       t.perGroup.map(p => el('span', { class: 'chip' + (t.counted.includes(p.number) ? ' hit' : ''), title: t.counted.includes(p.number) ? 'Counted in the total' : 'Not counted (lower mark)' },
         p.label + ' ' + fmtMark(p.mark) + '/' + fmtMark(p.max) + (t.counted.includes(p.number) ? '' : ' (not counted)')))));
     if (counts.red || counts.amber) flags.append(el('div', { class: 'small muted', text: 'Check first: ' + counts.red + ' red and ' + counts.amber + ' amber question(s).' }));
+    if (s.mappedBy === 'agents') flags.append(el('div', { class: 'notice info small' }, el('strong', { text: 'Answers sorted into questions by Adelani Super Intelligent Agents' }),
+      ' (by the student\'s question numbers, and by content where numbers are missing). Check the "Unassigned text" box for anything left over.',
+      s.aiMap && s.aiMap.notes && s.aiMap.notes.length ? el('ul', null, s.aiMap.notes.map(n => el('li', { text: n }))) : null));
     if (!s.markersFound && rubric.questions.length > 1 && s.pages.every(p => p.assign === 'auto')) flags.append(el('div', { class: 'notice warn', text: 'No question markers (Q1, Question 2 …) were found. Assign pages to questions on the Scripts tab, or paste text into each question below.' }));
   }
 
@@ -1586,7 +1663,7 @@ Keywords:
     ['setStop', 'removeStopwords', 'bool'], ['setStem', 'stem', 'bool'], ['setPass', 'passPct', 'num'], ['setBand', 'bandPct', 'num'],
     ['setSeg', 'segMode', 'str'], ['setSubs', 'subs', 'str'], ['setEngine', 'engine', 'str'], ['setOcrEngine', 'ocrSpaceEngine', 'str'],
     ['setMethod', 'method', 'str'], ['setReadable', 'readable', 'bool'],
-    ['setW1', 'w1', 'num'], ['setW2', 'w2', 'num'], ['setW3', 'w3', 'num'], ['setCap', 'capInaccurate', 'bool'], ['setSpell', 'spellFix', 'bool']
+    ['setW1', 'w1', 'num'], ['setW2', 'w2', 'num'], ['setW3', 'w3', 'num'], ['setCap', 'capInaccurate', 'bool'], ['setSpell', 'spellFix', 'bool'], ['setAiMap', 'aiMap', 'bool']
   ];
   const ppBindings = [['ppEnabled', 'enabled', 'bool'], ['ppRotate', 'autoRotate', 'bool'], ['ppFlatten', 'flatten', 'bool'], ['ppRules', 'eraseRules', 'bool'], ['ppPitch', 'targetPitch', 'num'], ['ppInk', 'inkOnly', 'bool'], ['ppLines', 'removeLines', 'bool'], ['ppMedian', 'median', 'num'], ['ppContrast', 'contrast', 'num'], ['ppSharpen', 'sharpen', 'num'], ['ppBinarize', 'binarize', 'str'], ['ppClosing', 'closing', 'num']];
 
@@ -1887,7 +1964,9 @@ Keywords:
     $('resegmentBtn').addEventListener('click', () => {
       const s = selected();
       if (!s || !confirm('Rebuild every answer from the page OCR text? Text edits and marks for this script will be lost.')) return;
+      s.aiMap = null;
       compileScript(s); save(); renderReview();
+      remapAndCompile(s);
     });
     $('aiMarkAllBtn').addEventListener('click', async () => {
       const s = selected();
