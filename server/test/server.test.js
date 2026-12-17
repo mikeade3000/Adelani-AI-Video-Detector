@@ -15,11 +15,11 @@ const fake = http.createServer((req, res) => {
   req.on('end', () => {
     const j = JSON.parse(body);
     calls.push({ url: req.url, headers: req.headers, body: j });
-    const sys = j.system || '';
+    const sys = typeof j.system === 'string' ? j.system : JSON.stringify(j.system || '');
     let out;
-    if (/read photographed/.test(sys)) out = { transcription: 'Q1 confidentiallity keeps data secrit', readable: 'Q1 Confidentiality keeps data secret.', legibility: 'fair', notes: '' };
+    if (/read photographed/.test(sys)) out = { transcription: 'Q1 confidentiallity keeps data secrit', readable: 'Q1 Confidentiality keeps data secret.', legibility: 'fair', notes: '', context_words: /course_vocabulary/.test(JSON.stringify(j.messages)) ? ['confidentiallity'] : [] };
     else if (/sort a student's handwritten examination script/.test(sys)) out = { assignments: [{ question_id: 'Q3a', transcription_lines: [{ from: 2, to: 3 }], readable_lines: [{ from: 2, to: 2 }] }, { question_id: '1', transcription_lines: [{ from: 3, to: 5 }, { from: 99, to: 120 }], readable_lines: [] }, { question_id: '9z', transcription_lines: [{ from: 6, to: 6 }], readable_lines: [] }], notes: ['Q1 continues on page 2'] };
-    else if (/experienced university examiner/.test(sys)) out = { criteria: [{ point: 'Confidentiality', awarded: 2.3, available: 3, evidence: 'keeps data secret' }], mark: 2.3, accuracy: 0.9, inaccuracies: ['Says availability means secrecy; it means access when needed.'], final_answers: /calculation/.test(JSON.stringify(j.messages)) ? [{ label: 'x', value_text: '5' }] : [], method_marks: /calculation/.test(JSON.stringify(j.messages)) ? 1 : 0, rationale: 'Defines confidentiality only.', feedback: 'Also cover integrity.', confidence: 'medium' };
+    else if (/experienced university examiner/.test(sys)) out = { criteria: [{ point: 'Confidentiality', awarded: 2.3, available: 3, evidence: 'keeps data secret' }], mark: 2.3, coverage: 0.6, accuracy: 0.9, reading_notes: [], inaccuracies: ['Says availability means secrecy; it means access when needed.'], final_answers: /calculation/.test(JSON.stringify(j.messages)) ? [{ label: 'x', value_text: '5' }] : [], method_marks: /calculation/.test(JSON.stringify(j.messages)) ? 1 : 0, rationale: 'Defines confidentiality only.', feedback: 'Also cover integrity.', confidence: 'medium' };
     else out = { questions: [{ label: 'Q1', max_mark: 5, title: 'CIA triad', model_answer: 'Confidentiality keeps data secret.\nQ2 should not become a header.', keyword_groups: [['confidentiality', 'secrecy'], ['integrity']], type: 'prose', final_answer: '', tolerance: '', units: '', steps: [] }, { label: '2', max_mark: 3, title: 'Solve 3x + 7 = 22', model_answer: '$3x = 15$ so $x = 5$', keyword_groups: [], type: 'calculation', final_answer: 'x = 5', tolerance: '0.01', units: '', steps: [{ marks: 1, description: 'Subtracts 7 from both sides' }] }], answer_any: 1, warnings: ['Question 3 is a calculation and was skipped.'], suggestions: [{ question_label: '1', kind: 'add_alternatives', summary: 'Accept "privacy" for confidentiality', reason: 'Students often say privacy.', keywords: ['privacy'], group_number: 1, max_mark: 0, model_answer: '' }] };
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ id: 'msg_test', type: 'message', role: 'assistant', model: j.model, content: [{ type: 'text', text: JSON.stringify(out) }], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } }));
@@ -171,7 +171,7 @@ test('calculation questions send steps, final answer and tolerance, and return t
   assert.match(text, /- \[1\] Subtracts 7 from both sides/);
   assert.match(text, /Expected final answer: x = 5/);
   assert.match(text, /Tolerance: 0.01/);
-  assert.match(c.body.system, /follow-through/);
+  assert.match(c.body.system[0].text, /follow-through/);
   assert.strictEqual(c.body.output_config.effort, 'high');
 });
 
@@ -195,7 +195,7 @@ test('marking guide (Word file) becomes a rubric the browser parser accepts', as
   assert.deepStrictEqual(r.json.warnings, ['Question 3 is a calculation and was skipped.']);
   assert.strictEqual(r.json.suggestions.length, 1);
   assert.strictEqual(r.json.suggestions[0].kind, 'add_alternatives');
-  assert.match(calls[0].body.system, /suggestions/);
+  assert.match(calls[0].body.system[0].text, /suggestions/);
   const G = (await import('../../grader/js/scoring.js')).default;
   const parsed = G.parseRubric(r.json.rubricText);
   assert.strictEqual(parsed.answerAny, 1);
@@ -218,6 +218,24 @@ test('the agents sort a script into rubric questions by line numbers', async () 
   assert.deepStrictEqual(r.json.assignments, [{ id: '3a', transcriptionLines: [2, 3], readableLines: [2] }, { id: '1', transcriptionLines: [4, 5], readableLines: [] }]);
   assert.deepStrictEqual(r.json.notes, ['Q1 continues on page 2']);
   assert.strictEqual((await lecturer('POST', 'ai/map', { questions: [], transcription: ['x'] })).status, 400);
+});
+
+test('examiner memory guides marking for the same course and question', async () => {
+  const q = { label: 'Q1', title: 'CIA', max: 5, model: 'Confidentiality, integrity, availability.', keywordGroups: [['confidentiality']] };
+  const rec = await lecturer('POST', 'memory/record', { course: 'HCT 2105', items: [
+    { id: 'a1', qkey: 'q1|x', label: 'Q1', answer: 'Name: Jane\nPrivacy keeps data hidden.', aiMark: 1, finalMark: 3, max: 5, reason: 'judgement', note: 'privacy is acceptable' }] });
+  assert.strictEqual(rec.status, 200, JSON.stringify(rec.json));
+  assert.deepStrictEqual([rec.json.saved, rec.json.corrected], [1, 1]);
+  calls.length = 0;
+  const r = await lecturer('POST', 'ai/grade', { question: q, answer: 'Privacy.', mode: 'strict', memory: { course: 'hct2105', qkey: 'q1|x' } });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.json));
+  assert.strictEqual(r.json.precedentsUsed, 1);
+  assert.match(calls[0].body.system[0].text, /STRICT/);
+  assert.match(calls[0].body.messages[0].content[1].text, /privacy is acceptable/);
+  assert.doesNotMatch(calls[0].body.messages[0].content[1].text, /Jane/);
+  const ref = await lecturer('POST', 'ai/refine', { course: 'HCT2105', questions: [{ qkey: 'q1|x', label: '1', max: 5, model: q.model, keywordGroups: [] }] });
+  assert.strictEqual(ref.json.questions, 1);
+  assert.strictEqual((await lecturer('POST', 'memory/delete', { course: 'HCT 2105' })).json.total, 0);
 });
 
 test('bad AI inputs are rejected before reaching Claude', async () => {

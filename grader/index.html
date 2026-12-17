@@ -71,6 +71,9 @@
           <span id="rubricTotal" class="badge blue">0 marks</span>
         </div>
         <div id="rubricMessages"></div>
+        <div class="row hidden" data-needs="server-ai" style="margin:6px 0">
+          <button class="btn small" id="refineBtn" type="button" title="Ask the agents to study the examiners' corrections in this course and propose rubric improvements">Suggest improvements from examiners' corrections</button>
+        </div>
         <div id="rubricSuggestions" class="hidden"></div>
         <div id="rubricPreview"></div>
       </div>
@@ -232,6 +235,7 @@
         <div class="row" style="margin-top:8px"><button class="btn primary small" id="timeRun">Compare times</button></div>
         <div id="timeOut" style="margin-top:10px"></div>
         <div id="overrideOut" style="margin-top:10px"></div>
+        <div id="agreementOut" style="margin-top:10px"></div>
       </div>
     </div>
   </section>
@@ -258,6 +262,22 @@
             <small>Defaults 0.30 / 0.30 / 0.40 are a proposed starting point, not yet validated. Weights are rescaled to sum to 1. Check them against examiners' marks on the Evaluation tab.</small></div>
           <label class="check"><input type="checkbox" id="setCap" /> Accuracy safeguard: a mostly inaccurate answer (A below 0.5) cannot score more than M × A</label>
           <label class="check"><input type="checkbox" id="setReadable" /> Mark the readable version (spelling and layout tidied by the agents; the exact transcription is kept for reference)</label>
+          <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
+          <h2>Marking mode &amp; learning</h2>
+          <div class="field"><span>Marking mode (applies to every script in this exam)</span>
+            <select id="setMarkMode">
+              <option value="strict">Strict: credit only clear, correct, complete points</option>
+              <option value="standard">Standard: balanced partial credit (default)</option>
+              <option value="lenient">Lenient: generous partial credit, unusual wording accepted</option>
+              <option value="compassionate">Compassionate: benefit of the doubt on unclear writing; no penalty for English</option>
+            </select>
+            <small>In every mode, wrong content earns nothing and no question goes above its maximum. The mode is recorded with each mark and in the exports. Changing it means re-marking with the agents.</small></div>
+          <label class="check"><input type="checkbox" id="setImageCheck" /> Second look: for uncertain answers and scripts near the pass mark, the agents mark again looking at the photographed handwriting, not only the typed text</label>
+          <div class="field"><span>Course code (for learning)</span><input type="text" id="setCourse" maxlength="40" placeholder="e.g. HCT 2105" />
+            <small>The agents learn per course: every lecturer marking this course code shares what was learnt.</small></div>
+          <label class="check"><input type="checkbox" id="setLearn" /> Learn from my confirmed marks: when you confirm a script, your agreements and corrections (with your reason and note) are kept for this course and guide later marking of the same questions</label>
+          <div class="row spread" style="margin-top:4px"><div id="memoryStatus"></div><button class="btn small danger" id="memoryDelete" type="button">Delete course memory</button></div>
+          <p class="small muted">Only short excerpts of answers are kept, with names, registration numbers and e-mail addresses removed. Marks you accept without reviewing, and the agents' own unchecked marks, are never learnt from.</p>
           <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
         </div>
         <h2>Scoring model</h2>
@@ -396,6 +416,14 @@ Steps:
 - [1] Adds the values and divides by n to get the mean
 - [1] Finds the squared deviations from the mean
 - [1] Divides by n to get the variance and takes the square root</pre>
+      <h3>Marking modes, second look and learning (Adelani Super Intelligent Agents)</h3>
+      <ul>
+        <li><strong>Understanding, not copying text.</strong> The agents read each page with the course's terms in view, then mark each answer for its meaning: a misread word that makes no sense is read as what the student most likely wrote (and shown under "How the agents read unclear words"), and points are credited in the student's own words, not only by keyword.</li>
+        <li><strong>Second look.</strong> Uncertain answers, answers with unreadable words and scripts near the pass mark are marked again with the photographed pages, so the agents see the handwriting, crossings-out and diagrams. "Check handwriting" on any answer does the same.</li>
+        <li><strong>Modes.</strong> Strict, Standard, Lenient or Compassionate (Settings). One mode for the whole exam; wrong content never earns marks in any mode.</li>
+        <li><strong>Learning.</strong> Set the course code in Settings. When you confirm a script, the marks you accepted and the marks you changed (with your reason and optional note) are remembered for that course. Later marking of the same questions is guided by these decisions, and "Suggest improvements from examiners' corrections" on the Rubric tab proposes rubric changes from them. Nothing is learnt from marks accepted unseen.</li>
+        <li><strong>How well it works.</strong> The Evaluation tab shows how often the examiners kept the suggested mark (exactly and within 1 mark), pass/fail agreement, AI cost and time per script.</li>
+      </ul>
       <h3>Mathematics, statistics and formula questions</h3>
       <ul>
         <li><strong>Type: calculation</strong> marks a question as worked mathematics. <strong>Steps</strong> are method marks (in square brackets); the final answer gets the remaining marks (above: 5 − 3 = 2 marks).</li>

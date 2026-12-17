@@ -126,6 +126,21 @@ async function superAdminsLeft(env, excludeId) {
   return r.n;
 }
 
+async function memoryStats(env, course, userId) {
+  const r = await env.DB.prepare(
+    "SELECT COUNT(*) AS total, SUM(verdict = 'corrected') AS corrected, SUM(user_id = ?) AS mine, COUNT(DISTINCT qkey) AS questions FROM memory WHERE course = ?"
+  ).bind(userId, course).first();
+  return { course, total: r.total || 0, corrected: r.corrected || 0, accepted: (r.total || 0) - (r.corrected || 0), mine: r.mine || 0, questions: r.questions || 0 };
+}
+
+function gradeReply(out, precedentsUsed) {
+  return {
+    mark: out.mark, coverage: out.coverage, accuracy: out.accuracy, inaccuracies: out.inaccuracies, readingNotes: out.reading_notes,
+    finalAnswers: out.final_answers || [], methodMarks: Math.max(0, Number(out.method_marks) || 0), criteria: out.criteria,
+    rationale: out.rationale, feedback: out.feedback, confidence: out.confidence, mode: out.mode, precedentsUsed, cost: out.cost
+  };
+}
+
 const IMAGE_TYPES = /^image\/(jpeg|png|webp|gif)$/;
 const b64ok = s => typeof s === 'string' && s.length > 100 && s.length < MAX_BODY && /^[A-Za-z0-9+/=]+$/.test(s.slice(0, 2000));
 
@@ -251,40 +266,81 @@ async function handleApi(request, env, ctx) {
     throw new HttpError(404, 'Not found.');
   }
 
+  // ---- examiner memory (confirmed decisions that guide later marking of the same course)
+  if (path === '/api/memory/record' && method === 'POST') {
+    const m = ai.cleanMemoryItems(await body(request));
+    if (m.error) throw new HttpError(400, m.error);
+    const now = new Date().toISOString();
+    // A decision can be updated by the examiner who made it, never by someone else.
+    const stmts = m.items.map(it => env.DB.prepare(
+      `INSERT INTO memory (id, course, qkey, label, user_id, answer, ai_mark, final_mark, max, verdict, reason, note, mode, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET answer = excluded.answer, ai_mark = excluded.ai_mark, final_mark = excluded.final_mark, max = excluded.max,
+         verdict = excluded.verdict, reason = excluded.reason, note = excluded.note, mode = excluded.mode, label = excluded.label, created_at = excluded.created_at
+       WHERE memory.user_id = excluded.user_id`
+    ).bind(it.id, it.course, it.qkey, it.label, me.id, it.answer, it.aiMark, it.finalMark, it.max, it.verdict, it.reason, it.note, it.mode, now));
+    if (stmts.length) await env.DB.batch(stmts);
+    return json({ saved: stmts.length, ...(await memoryStats(env, m.course, me.id)) });
+  }
+  if (path === '/api/memory' && method === 'GET') {
+    const course = ai.courseKey(url.searchParams.get('course'));
+    if (!course) throw new HttpError(400, 'Set the course code in Settings first.');
+    return json(await memoryStats(env, course, me.id));
+  }
+  if (path === '/api/memory/delete' && method === 'POST') {
+    const course = ai.courseKey((await body(request)).course);
+    if (!course) throw new HttpError(400, 'Set the course code in Settings first.');
+    // Lecturers delete their own decisions; a super admin can clear the whole course.
+    if (me.role === 'superadmin') await env.DB.prepare('DELETE FROM memory WHERE course = ?').bind(course).run();
+    else await env.DB.prepare('DELETE FROM memory WHERE course = ? AND user_id = ?').bind(course, me.id).run();
+    return json(await memoryStats(env, course, me.id));
+  }
+
   // ---- AI
   if (path.startsWith('/api/ai/') && method === 'POST') {
     if (!aiEnabled) throw new HttpError(503, 'Adelani Super Intelligent Agents are not set up yet (the ANTHROPIC_API_KEY secret is missing).');
     ai.configure(env);
 
     if (path === '/api/ai/read') {
-      const { image, mediaType } = await body(request);
+      const { image, mediaType, context } = await body(request);
       if (!IMAGE_TYPES.test(mediaType || '') || !b64ok(image)) throw new HttpError(400, 'Send a JPEG, PNG or WebP page image.');
       const limit = me.monthly_limit || 0;
       if (limit && (await pagesThisMonth(env, me.id)) >= limit) throw new HttpError(429, `Monthly limit of ${limit} AI-read pages reached. Ask the administrator to raise it.`);
-      const out = await ai.readPage({ imageBase64: image, mediaType });
+      const out = await ai.readPage({ imageBase64: image, mediaType, context: typeof context === 'string' ? context.slice(0, 6000) : '' });
       ctx.waitUntil(record(env, me.id, 'read', out.usage));
-      return json({ transcription: out.transcription, readable: out.readable, legibility: out.legibility, notes: out.notes });
+      return json({ transcription: out.transcription, readable: out.readable, legibility: out.legibility, notes: out.notes, contextWords: out.context_words, cost: out.cost });
     }
 
     if (path === '/api/ai/grade') {
-      const { question, answer, step } = await body(request);
-      const q = question || {};
-      const max = Number(q.max);
-      if (!(max > 0 && max <= 1000) || typeof q.model !== 'string' || typeof answer !== 'string') throw new HttpError(400, 'Send the question (with max mark and model answer) and the answer text.');
-      if (answer.length > 30000 || q.model.length > 30000) throw new HttpError(400, 'Answer or model answer is too long.');
-      const groups = Array.isArray(q.keywordGroups) ? q.keywordGroups.filter(Array.isArray).map(g => g.map(String).slice(0, 20)).slice(0, 40) : [];
-      const out = await ai.gradeAnswer({
-        question: {
-          label: String(q.label || '').slice(0, 20), title: String(q.title || '').slice(0, 300), max, model: q.model, keywordGroups: groups,
-          type: q.type === 'calculation' ? 'calculation' : 'prose',
-          steps: Array.isArray(q.steps) ? q.steps.slice(0, 30).map(st => ({ marks: Math.max(0, Number(st && st.marks) || 0), text: String(st && st.text || '').slice(0, 400) })) : [],
-          answerMarks: Math.max(0, Number(q.answerMarks) || 0),
-          finalAnswer: String(q.finalAnswer || '').slice(0, 400), tolerance: String(q.tolerance || '').slice(0, 50), units: String(q.units || '').slice(0, 50)
-        },
-        answer, step: [0, 0.25, 0.5, 1].includes(Number(step)) ? Number(step) : 0.5
-      });
+      const req = ai.cleanGradeRequest(await body(request), b64ok);
+      if (req.error) throw new HttpError(400, req.error);
+      const precedents = req.memory ? ai.pickPrecedents((await env.DB.prepare('SELECT * FROM memory WHERE course = ? AND qkey = ? ORDER BY created_at DESC LIMIT 60').bind(req.memory.course, req.memory.qkey).all()).results) : [];
+      const out = await ai.gradeAnswer({ ...req, precedents });
       ctx.waitUntil(record(env, me.id, 'grade', out.usage));
-      return json({ mark: out.mark, accuracy: Math.max(0, Math.min(1, Number(out.accuracy) || 0)), inaccuracies: out.inaccuracies, finalAnswers: out.final_answers || [], methodMarks: Math.max(0, Number(out.method_marks) || 0), criteria: out.criteria, rationale: out.rationale, feedback: out.feedback, confidence: out.confidence });
+      return json(gradeReply(out, precedents.length));
+    }
+
+    if (path === '/api/ai/refine') {
+      const B = await body(request);
+      const course = ai.courseKey(B.course);
+      if (!course) throw new HttpError(400, 'Set the course code in Settings first.');
+      const qs = Array.isArray(B.questions) ? B.questions.slice(0, 100) : [];
+      const questions = [];
+      for (const q of qs) {
+        const qkey = String(q && q.qkey || '').slice(0, 80);
+        if (!qkey || typeof q.model !== 'string') continue;
+        const rows = (await env.DB.prepare('SELECT * FROM memory WHERE course = ? AND qkey = ? ORDER BY created_at DESC LIMIT 40').bind(course, qkey).all()).results;
+        const corr = rows.filter(r => r.verdict === 'corrected' && r.reason !== 'text');
+        if (!corr.length) continue;
+        const decisions = corr.slice(0, 25).concat(rows.filter(r => r.verdict === 'accepted').slice(0, 5))
+          .map(r => ({ verdict: r.verdict, aiMark: r.ai_mark, finalMark: r.final_mark, max: r.max, reason: r.reason, note: r.note, answer: r.answer }));
+        questions.push({ label: String(q.label || '').slice(0, 20), title: String(q.title || '').slice(0, 300), max: Number(q.max) || 0, model: q.model.slice(0, 20000),
+          keywordGroups: Array.isArray(q.keywordGroups) ? q.keywordGroups.filter(Array.isArray).map(g => g.map(String).slice(0, 20)).slice(0, 40) : [], decisions });
+      }
+      if (!questions.length) return json({ suggestions: [], questions: 0 });
+      const out = await ai.refineRubric({ questions });
+      ctx.waitUntil(record(env, me.id, 'refine', out.usage));
+      return json({ suggestions: out.suggestions, questions: questions.length, cost: out.cost });
     }
 
     if (path === '/api/ai/map') {
@@ -295,7 +351,7 @@ async function handleApi(request, env, ctx) {
       if (!qs.length || !transcription.length || transcription.join('\n').length + readable.join('\n').length > 300000) throw new HttpError(400, 'Send the rubric questions and the script text.');
       const out = await ai.mapAnswers({ questions: qs, transcription, readable });
       ctx.waitUntil(record(env, me.id, 'map', out.usage));
-      return json({ assignments: out.assignments, notes: out.notes });
+      return json({ assignments: out.assignments, notes: out.notes, cost: out.cost });
     }
 
     if (path === '/api/ai/rubric') {
@@ -305,7 +361,7 @@ async function handleApi(request, env, ctx) {
       } else if (!b64ok(file) || typeof mediaType !== 'string') throw new HttpError(400, 'Upload a PDF, Word (.docx), photo or text file.');
       const out = await ai.rubricFromGuide({ fileBase64: file, mediaType, filename, text });
       ctx.waitUntil(record(env, me.id, 'rubric', out.usage));
-      return json({ rubricText: out.rubricText, questions: out.questions, warnings: out.warnings, suggestions: out.suggestions || [] });
+      return json({ rubricText: out.rubricText, questions: out.questions, warnings: out.warnings, suggestions: out.suggestions || [], cost: out.cost });
     }
   }
 

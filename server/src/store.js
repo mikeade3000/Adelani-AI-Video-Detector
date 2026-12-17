@@ -8,7 +8,7 @@ import path from 'node:path';
 export function createStore(dir) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, 'db.json');
-  let db = { users: [], sessions: [], usage: [] };
+  let db = { users: [], sessions: [], usage: [], memory: [] };
   if (fs.existsSync(file)) db = Object.assign(db, JSON.parse(fs.readFileSync(file, 'utf8')));
 
   let writing = Promise.resolve();

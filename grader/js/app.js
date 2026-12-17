@@ -83,6 +83,7 @@ Keywords:
     passPct: 50, bandPct: 10, segMode: 'strict',
     engine: 'tesseract', ocrSpaceEngine: '2',
     method: 'formula3', readable: true, spellFix: true, aiMap: true,
+    markMode: 'standard', course: '', learn: true, imageCheck: true,
     w1: 0.3, w2: 0.3, w3: 0.4, capInaccurate: true,
     subs: G.DEFAULT_SUBSTITUTIONS,
     pp: Object.assign({}, P.DEFAULTS)
@@ -261,7 +262,7 @@ Keywords:
       el('div', { class: 'row' },
         pending.length ? el('button', { class: 'btn small primary', type: 'button', onclick: () => { pending.forEach(acceptSuggestion); renderRubric(); toast('Accepted ' + pending.length + ' suggestion(s). Check the rubric.'); } }, 'Accept all (' + pending.length + ')') : null,
         el('button', { class: 'btn small', type: 'button', onclick: () => { state.rubricSuggestions = []; save(); renderRubric(); } }, 'Dismiss'))));
-    box.append(el('p', { class: 'small muted', text: 'Proposed improvements to the rubric read from the marking guide. Accept the ones you agree with; the rubric updates straight away.' }));
+    box.append(el('p', { class: 'small muted', text: (list.some(x => x.source === 'memory') ? 'Proposed improvements based on the examiners\' corrections of earlier marks in this course.' : 'Proposed improvements to the rubric read from the marking guide.') + ' Accept the ones you agree with; the rubric updates straight away. Scripts not yet confirmed are re-scored.' }));
     list.forEach(sg => {
       const detail = sg.kind === 'add_keyword_group' || sg.kind === 'add_alternatives'
         ? el('div', null, sg.kind === 'add_alternatives' ? el('span', { class: 'small muted', text: 'Keyword group ' + sg.group_number + ' + ' }) : null, (sg.keywords || []).map(k => el('span', { class: 'chip hit', text: k })))
@@ -331,7 +332,67 @@ Keywords:
   function aiKey(text, q) {
     const base = [text, q.max, q.model, JSON.stringify(q.keywordGroups)];
     if (q.type === 'calculation') base.push('calc', JSON.stringify(q.steps), q.finalAnswer, q.toleranceText, q.units);
+    if (state.settings.markMode && state.settings.markMode !== 'standard') base.push('mode:' + state.settings.markMode);
     return base.join('\u0000');
+  }
+
+  // ------------------------------------------------------------ learning, modes, cost
+
+  const MODE_NAMES = { strict: 'Strict', standard: 'Standard', lenient: 'Lenient', compassionate: 'Compassionate' };
+  const modeName = m => MODE_NAMES[m] || 'Standard';
+  const courseSet = () => !!String(state.settings.course || '').replace(/[^0-9a-z]/gi, '');
+  const learning = () => serverAI && state.settings.learn !== false && courseSet();
+  /** Identifies a rubric question across sessions and semesters (same label, same question). */
+  function qKey(q) {
+    const norm = t => String(t || '').toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim();
+    return q.id + '|' + hashStr(norm(q.title) || norm(q.model).slice(0, 300));
+  }
+  function addCost(s, usd) {
+    if (!s || typeof usd !== 'number' || !isFinite(usd)) return;
+    s.cost = s.cost || { usd: 0, calls: 0 };
+    s.cost.usd += usd;
+    s.cost.calls++;
+  }
+  /** Topic words of the rubric, sent with each page so the agents can recognise messy course terms. */
+  function readingContext() {
+    const words = new Set();
+    rubric.questions.forEach(q => {
+      if (q.title) words.add(q.title.replace(/\s+/g, ' ').trim());
+      q.keywordGroups.forEach(g => g.forEach(k => { const w = k.replace(/\*$/, '').trim(); if (w) words.add(w); }));
+    });
+    return Array.from(words).join('; ').slice(0, 6000);
+  }
+
+  /** Pages (indices) an answer was read from: assigned pages, or pages whose text contains its lines. */
+  function answerPages(s, q, verbatim) {
+    const out = [];
+    s.pages.forEach((p, i) => { if (p.assign === q.id) out.push(i); });
+    const lines = String(verbatim || '').split('\n').map(l => l.trim()).filter(l => l.length >= 12);
+    if (lines.length) s.pages.forEach((p, i) => {
+      if (out.includes(i) || !p.ocr) return;
+      const t = String(p.ocr.text || '');
+      if (lines.some(l => t.includes(l))) out.push(i);
+    });
+    return out.sort((a, b) => a - b).slice(0, 4);
+  }
+
+  async function pageImages(s, idx) {
+    const out = [];
+    for (const i of idx) {
+      const p = s.pages[i];
+      const b = p && await ST.getBlob(p.id);
+      if (!b) continue;
+      const c = await O.blobToCanvas(b, p.rotation, 1600);
+      out.push({ mediaType: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.85).split(',')[1] });
+    }
+    return out;
+  }
+
+  /** Answers the agents should look at again, this time with the handwritten pages. */
+  function needsSecondLook(s, q, a) {
+    if (!state.settings.imageCheck || !a.ai || a.ai.withImages || !(a.text || '').trim() || !(a.pages || []).length) return false;
+    const poor = a.pages.some(i => s.pages[i] && s.pages[i].ocr && s.pages[i].ocr.legibility === 'poor');
+    return a.ai.confidence === 'low' || poor || /\[illegible\]/i.test(a.text) || (a.ai.readingNotes || []).length >= 3;
   }
 
   // Typeset LaTeX written between $...$ (or $$...$$) with the bundled KaTeX.
@@ -397,13 +458,16 @@ Keywords:
     let level = r.empty ? 'red' : keep.some(x => /Poor OCR/.test(x)) ? 'red' : keep.length ? 'amber' : 'green';
     const reasons = keep.slice();
     const flag = (lv, msg) => { reasons.push(msg); if (lv === 'red' || (lv === 'amber' && level === 'green')) level = lv; };
-    const three = (res, acc) => G.threePartScore({
-      max: q.max, cos: res.cosine, coverage: res.coverage, accuracy: acc,
+    // K: the share of rubric points the agents found the student demonstrated (judged by
+    // meaning and marking mode); keyword matching is the fallback when there is none.
+    const three = (res, acc, cov) => G.threePartScore({
+      max: q.max, cos: res.cosine, coverage: typeof cov === 'number' ? cov : res.coverage, accuracy: acc,
       w1: state.settings.w1, w2: state.settings.w2, w3: state.settings.w3, step: +state.settings.step, capInaccurate: !!state.settings.capInaccurate
     });
     const accOf = x => typeof x.accuracy === 'number' ? x.accuracy : x.mark / q.max; // older marks had no accuracy score
     if (ai) {
-      r.three = three(r, accOf(ai));
+      r.three = three(r, accOf(ai), ai.coverage);
+      r.three.agentsK = typeof ai.coverage === 'number';
       if (state.settings.method === 'formula3') {
         r.method = 'formula3';
         r.suggested = r.three.suggested;
@@ -413,60 +477,76 @@ Keywords:
         r.suggested = ai.mark;
         if (Math.abs(ai.mark - r.formula) >= Math.max(1, 0.3 * q.max)) flag('amber', 'Agents\' examiner mark (' + fmtMark(ai.mark) + ') and formula mark (' + fmtMark(r.formula) + ') differ.');
       }
-      if (ai.confidence === 'low') flag('amber', 'The agents were unsure about this answer.');
+      if (ai.confidence === 'low') flag('amber', 'The agents were unsure about this answer' + (ai.withImages ? ' even after looking at the handwriting.' : '.'));
       if (r.three.A < 0.5 && !r.empty) flag('amber', 'Low factual accuracy (' + Math.round(r.three.A * 100) + '%)' + (ai.inaccuracies && ai.inaccuracies.length ? ': ' + ai.inaccuracies[0] : '.'));
     } else {
       r.aiPending = true;
-      flag('amber', a.aiError ? 'Marking by the agents failed: ' + a.aiError : (a.ai ? 'Text or rubric changed since the agents marked it. Click "Mark with agents".' : 'Not yet marked by the agents. Showing the two-part formula mark.'));
+      flag('amber', a.aiError ? 'Marking by the agents failed: ' + a.aiError : (a.ai ? 'The text, rubric or marking mode changed since the agents marked it. Click "Mark with agents".' : 'Not yet marked by the agents. Showing the two-part formula mark.'));
     }
     r.confidence = level;
     r.reasons = reasons;
     if (a.aiOriginal !== undefined && a.aiOriginal !== null) {
       if (state.settings.method === 'formula3') {
         const ro = a.textEdited ? scoreText(a.ocrText, q) : r;
-        a.originalSuggested = three(ro, a.aiOriginalAccuracy !== undefined && a.aiOriginalAccuracy !== null ? a.aiOriginalAccuracy : a.aiOriginal / q.max).suggested;
+        a.originalSuggested = three(ro, a.aiOriginalAccuracy !== undefined && a.aiOriginalAccuracy !== null ? a.aiOriginalAccuracy : a.aiOriginal / q.max, a.aiOriginalCoverage).suggested;
       } else a.originalSuggested = a.aiOriginal;
     } else a.originalSuggested = ai ? r.suggested : formulaOriginal;
   }
 
-  async function aiMarkAnswer(a, q) {
+  async function aiMarkAnswer(a, q, s, withImages) {
     const key = aiKey(a.text, q);
     if (!a.text.trim()) {
-      a.ai = { mark: 0, accuracy: 0, inaccuracies: [], finalAnswers: [], methodMarks: 0, criteria: [], rationale: 'No answer was found for this question.', feedback: '', confidence: 'high', key: key };
+      a.ai = { mark: 0, coverage: 0, accuracy: 0, inaccuracies: [], readingNotes: [], finalAnswers: [], methodMarks: 0, criteria: [], rationale: 'No answer was found for this question.', feedback: '', confidence: 'high', mode: state.settings.markMode, key: key };
     } else {
-      const r = await SRV.api('ai/grade', {
+      const body = {
         question: {
           label: q.label, title: q.title, max: q.max, model: q.model, keywordGroups: q.keywordGroups,
           type: q.type, steps: q.steps, answerMarks: q.answerMarks, finalAnswer: q.finalAnswer, tolerance: q.toleranceText, units: q.units
         },
-        answer: a.text, step: +state.settings.step
-      });
-      a.ai = Object.assign({}, r, { key: key });
+        answer: a.text, step: +state.settings.step, mode: state.settings.markMode || 'standard'
+      };
+      if (learning()) body.memory = { course: state.settings.course, qkey: qKey(q) };
+      if (withImages && s) {
+        if (!a.pages || !a.pages.length) a.pages = answerPages(s, q, a.verbatim);
+        body.images = await pageImages(s, a.pages);
+        if (!body.images.length) delete body.images;
+      }
+      const r = await SRV.api('ai/grade', body);
+      addCost(s, r.cost);
+      a.ai = Object.assign({}, r, { key: key, withImages: !!body.images });
     }
     a.aiError = null;
-    if ((a.aiOriginal === undefined || a.aiOriginal === null) && !a.textEdited) { a.aiOriginal = a.ai.mark; a.aiOriginalAccuracy = a.ai.accuracy; }
+    if ((a.aiOriginal === undefined || a.aiOriginal === null || withImages) && !a.textEdited) { a.aiOriginal = a.ai.mark; a.aiOriginalAccuracy = a.ai.accuracy; a.aiOriginalCoverage = a.ai.coverage; }
     scoreAnswer(a, q);
   }
 
-  /** Mark every answer in the script whose AI mark is missing or out of date. */
+  /** Mark every answer in the script whose AI mark is missing or out of date, then take a
+   *  second look, with the handwritten pages, at uncertain answers and near-pass scripts. */
   async function aiMarkScript(s, onEach) {
-    const todo = rubric.questions.filter(q => { const a = s.answers[q.id]; return a && !(a.ai && a.ai.key === aiKey(a.text, q)); });
-    let done = 0;
-    const worker = async () => {
-      while (todo.length) {
-        const q = todo.shift();
-        const a = s.answers[q.id];
-        try { await aiMarkAnswer(a, q); } catch (e) {
-          if (SRV.handleAuthError && SRV.handleAuthError(e)) throw e;
-          a.aiError = e.message;
-          scoreAnswer(a, q);
+    const run = async (todo, withImages) => {
+      let done = 0;
+      const worker = async () => {
+        while (todo.length) {
+          const q = todo.shift();
+          const a = s.answers[q.id];
+          try { await aiMarkAnswer(a, q, s, withImages); } catch (e) {
+            if (SRV.handleAuthError && SRV.handleAuthError(e)) throw e;
+            if (!withImages) { a.aiError = e.message; scoreAnswer(a, q); }
+          }
+          done++;
+          if (onEach) onEach(q, done, withImages);
+          save();
         }
-        done++;
-        if (onEach) onEach(q, done);
-        save();
-      }
+      };
+      await Promise.all([worker(), worker()]);
     };
-    await Promise.all([worker(), worker()]);
+    await run(rubric.questions.filter(q => { const a = s.answers[q.id]; return a && !(a.ai && a.ai.key === aiKey(a.text, q)); }), false);
+    if (!state.settings.imageCheck) return;
+    const fresh = q => { const a = s.answers[q.id]; return a && a.ai && a.ai.key === aiKey(a.text, q); };
+    const nearPass = scriptTotals(s).nearPass;
+    const second = rubric.questions.filter(q => fresh(q) && (needsSecondLook(s, q, s.answers[q.id]) ||
+      (nearPass && !s.answers[q.id].ai.withImages && (s.answers[q.id].text || '').trim() && (s.answers[q.id].pages || []).length)));
+    if (second.length) { s.secondLook = { count: second.length, nearPass: nearPass, at: Date.now() }; await run(second, true); }
   }
 
   function rescoreAll() {
@@ -512,6 +592,7 @@ Keywords:
       questions: rubric.questions.map(q => ({ id: q.id, label: q.label.replace(/^Q/i, ''), title: q.title || '' })),
       transcription: t, readable: r
     });
+    addCost(s, res.cost);
     s.aiMap = { key: mapKey(s), assignments: res.assignments || [], notes: res.notes || [], at: Date.now() };
     return true;
   }
@@ -572,6 +653,7 @@ Keywords:
       a.verbatim = seg.per[q.id];
       a.readable = readable ? readable.per[q.id] : '';
       a.text = a.ocrText = useReadable && (a.readable || !a.verbatim) ? a.readable : a.verbatim;
+      a.pages = answerPages(s, q, a.verbatim);
       scoreAnswer(a, q);
       s.answers[q.id] = a;
     });
@@ -702,6 +784,7 @@ Keywords:
     try {
       for (const s of list) {
         const todo = s.pages.filter(p => force || !p.ocr);
+        const started = Date.now();
         if (todo.length) { s.status = 'processing'; renderScripts(); }
         for (const p of todo) {
           if (stopRequested) break;
@@ -724,6 +807,7 @@ Keywords:
               serverAI: serverAI,
               original: canvas,
               ocrSpaceEngine: state.settings.ocrSpaceEngine,
+              context: readingContext(),
               score: t => G.dictionaryRatio(t, vocab, subsMap),
               onProgress: m => {
                 if (m.status === 'recognizing text') setProgress((n + m.progress) / total, label + ': recognising text ' + Math.round(m.progress * 100) + '%');
@@ -742,9 +826,10 @@ Keywords:
             p.ocr = {
               rawText: res.chosen.rawText || '', fixes: fixes, layout: pc.layout || null, flipped: !!res.chosen.flipped,
               text: res.chosen.text, engine: res.chosen.engine, dictRatio: res.chosen.dictRatio,
-              readable: res.chosen.readable || '', legibility: res.chosen.legibility || null, notes: res.chosen.notes || '',
+              readable: res.chosen.readable || '', legibility: res.chosen.legibility || null, notes: res.chosen.notes || '', contextWords: res.chosen.contextWords || [],
               candidates: res.candidates.map(c => ({ engine: c.engine, dictRatio: c.dictRatio, error: c.error || null, text: c.text || '' }))
             };
+            res.candidates.forEach(c => addCost(s, c.cost));
             p.error = null;
           } catch (e) {
             console.error(e);
@@ -767,9 +852,10 @@ Keywords:
           if (useAIMarking() && !stopRequested) {
             setProgress(n / total, s.name + ': marking answers against the rubric with AI…');
             try {
-              await aiMarkScript(s, (q, k) => setProgress(n / total, s.name + ': AI marked ' + k + ' of ' + rubric.questions.length + ' answers'));
+              await aiMarkScript(s, (q, k, second) => setProgress(n / total, second ? s.name + ': second look at the handwriting (' + k + ')…' : s.name + ': AI marked ' + k + ' of ' + rubric.questions.length + ' answers'));
             } catch (e) { toast(s.name + ': AI marking stopped: ' + e.message, 7000); }
           }
+          s.procMs = (s.procMs || 0) + (Date.now() - started);
         } else if (s.status === 'processing') s.status = 'new';
         renderScripts();
         if (stopRequested) break;
@@ -827,6 +913,7 @@ Keywords:
             ),
             p.ocr ? el('details', null, el('summary', { text: 'OCR text' }), el('div', { class: 'ocr-text', text: p.ocr.text || '(empty)' }),
               p.ocr.layout && (p.ocr.layout.rotate || p.ocr.flipped) ? el('div', { class: 'small muted', text: (Math.abs(p.ocr.layout.rotate || 0) > 45 ? 'Page was sideways; turned upright to read it' : p.ocr.flipped ? 'Page was upside down; turned upright to read it' : 'Page was tilted') + (p.ocr.layout.skew ? ' (straightened by ' + fmt(Math.abs(p.ocr.layout.skew), 1) + '°)' : '') + '.' }) : null,
+              p.ocr.contextWords && p.ocr.contextWords.length ? el('div', { class: 'small muted', title: 'Unclear words the agents recognised as course terms from the rubric' }, 'Read with help from the course vocabulary: ' + p.ocr.contextWords.slice(0, 8).join(', ') + (p.ocr.contextWords.length > 8 ? ' …' : '')) : null,
               p.ocr.fixes && p.ocr.fixes.length ? el('div', { class: 'small muted', title: p.ocr.fixes.map(f => f.from + ' → ' + f.to).join(', ') }, p.ocr.fixes.length + ' misread word' + (p.ocr.fixes.length === 1 ? '' : 's') + ' repaired: ' + p.ocr.fixes.slice(0, 6).map(f => f.from + ' → ' + f.to).join(', ') + (p.ocr.fixes.length > 6 ? ' …' : '')) : null,
               p.ocr.candidates && p.ocr.candidates.length > 1 ? el('div', { class: 'small muted' }, p.ocr.candidates.map(c => engineName(c.engine) + ': ' + (c.error ? 'error' : pct(c.dictRatio, 0))).join(' · ')) : null) : null
           )));
@@ -1067,6 +1154,9 @@ Keywords:
     const aiPanel = el('div', { class: 'ai-panel' });
     const mathBox = el('div');
     const aiBtn = el('button', { class: 'btn small', disabled: locked, title: 'Ask the agents to mark this answer against the rubric' }, 'Mark with agents');
+    const lookBtn = el('button', { class: 'btn small', disabled: locked, title: 'Mark again with the photographed pages, so the agents read the handwriting itself' }, 'Check handwriting');
+    const noteInput = el('input', { type: 'text', maxlength: 300, placeholder: 'Why? (optional; teaches the agents for this course)', 'aria-label': 'Note for the agents on why the mark changed', disabled: locked, value: a.note || '', style: 'flex:1;min-width:180px' });
+    reasonWrap.append(noteInput);
     const formulaWrap = el('details', null, el('summary', { text: 'Formula cross-check (similarity + keywords)' }), metrics);
 
     function renderAIPanel() {
@@ -1075,7 +1165,11 @@ Keywords:
       aiPanel.append(el('div', { class: 'row spread' },
         el('strong', { text: ai ? 'Adelani Agents · examiner mark: ' + fmtMark(ai.mark) + ' / ' + fmtMark(q.max) : 'Adelani Super Intelligent Agents' }),
         ai ? el('span', { class: 'badge ' + ({ high: 'green', medium: 'blue', low: 'amber' }[ai.confidence] || 'grey'), text: ai.confidence + ' confidence' }) : null,
-        aiBtn));
+        el('div', { class: 'row' }, ai && (a.text || '').trim() && !ai.withImages && serverAI ? lookBtn : null, aiBtn)));
+      if (ai) aiPanel.append(el('div', { class: 'row', style: 'gap:6px;margin:4px 0' },
+        el('span', { class: 'badge grey', text: modeName(ai.mode) + ' marking' }),
+        ai.withImages ? el('span', { class: 'badge green', title: 'The agents looked at the photographed pages, not only the typed text', text: '✓ Checked against the handwriting' }) : null,
+        ai.precedentsUsed ? el('span', { class: 'badge blue', title: 'Earlier confirmed decisions of this course\'s examiners on this question guided the mark', text: 'Guided by ' + ai.precedentsUsed + ' examiner decision' + (ai.precedentsUsed === 1 ? '' : 's') }) : null));
       if (!ai) {
         aiPanel.append(el('p', { class: 'small muted', text: a.aiError ? 'Failed: ' + a.aiError : a.ai ? 'The text or rubric changed after the agents marked this answer.' : 'Not marked by the agents yet.' }));
         aiBtn.textContent = 'Mark with agents';
@@ -1098,8 +1192,9 @@ Keywords:
         aiPanel.append(el('div', { class: 'three-part' + (a.result.method === 'formula3' ? ' active' : '') },
           el('div', { class: 'small' }, el('strong', { text: 'Three-part formula' + (a.result.method === 'formula3' ? ' (suggested mark)' : ' (cross-check)') + ': ' }),
             'S = M × [w₁C + w₂K + w₃A] = ' + fmtMark(q.max) + ' × [' + wv[0] + '×' + fmt(t.C) + ' + ' + wv[1] + '×' + fmt(t.K) + ' + ' + wv[2] + '×' + fmt(t.A) + '] = ' + fmt(t.raw) + ' → ' + fmtMark(t.suggested)),
-          el('div', { class: 'small muted', text: 'C = semantic similarity · K = keyword/concept coverage · A = factual & conceptual accuracy' + (t.capped ? ' · capped at M × A because the answer is mostly inaccurate' : '') })));
+          el('div', { class: 'small muted', text: 'C = semantic similarity · K = ' + (t.agentsK ? 'share of rubric points the student showed (judged by meaning by the agents)' : 'keyword/concept coverage') + ' · A = factual & conceptual accuracy' + (t.capped ? ' · capped at M × A because the answer is mostly inaccurate' : '') })));
       }
+      if (ai.readingNotes && ai.readingNotes.length) aiPanel.append(el('div', { class: 'small', style: 'margin-top:6px' }, el('strong', { text: 'How the agents read unclear words: ' }), el('ul', { class: 'reasons' }, ai.readingNotes.map(x => el('li', { text: x })))));
       if (ai.inaccuracies && ai.inaccuracies.length) aiPanel.append(el('div', { class: 'small', style: 'margin-top:6px' }, el('strong', { text: 'Inaccuracies found: ' }), el('ul', { class: 'reasons' }, ai.inaccuracies.map(x => el('li', { text: x })))));
       aiPanel.append(el('p', { class: 'small', text: ai.rationale }));
       if (ai.criteria && ai.criteria.length) {
@@ -1112,10 +1207,21 @@ Keywords:
     aiBtn.addEventListener('click', async () => {
       aiBtn.disabled = true;
       aiBtn.textContent = 'Marking…';
-      try { await aiMarkAnswer(a, q); } catch (e) { if (!(SRV.handleAuthError && SRV.handleAuthError(e))) { a.aiError = e.message; scoreAnswer(a, q); } }
+      try { await aiMarkAnswer(a, q, s, !!(a.ai && a.ai.withImages)); } catch (e) { if (!(SRV.handleAuthError && SRV.handleAuthError(e))) { a.aiError = e.message; scoreAnswer(a, q); } }
       aiBtn.disabled = locked;
       afterChange();
     });
+    lookBtn.addEventListener('click', async () => {
+      lookBtn.disabled = true;
+      lookBtn.textContent = 'Looking…';
+      a.pages = answerPages(s, q, a.verbatim);
+      if (!a.pages.length) toast('No page could be matched to this answer; assign its page on the Scripts tab first.', 6000);
+      else try { await aiMarkAnswer(a, q, s, true); } catch (e) { if (!(SRV.handleAuthError && SRV.handleAuthError(e))) toast('Could not check the handwriting: ' + e.message, 6000); }
+      lookBtn.disabled = locked;
+      lookBtn.textContent = 'Check handwriting';
+      afterChange();
+    });
+    noteInput.addEventListener('change', () => { a.note = noteInput.value.trim().slice(0, 300); save(); });
 
     function update() {
       const r = a.result;
@@ -1284,6 +1390,75 @@ Keywords:
         el('td', null, el('button', { class: 'btn small', type: 'button', onclick: () => showCompare(pr) }, 'Compare'))))))));
   }
 
+  // ------------------------------------------------------------ learning from examiners
+
+  /** Send the examiner's confirmed decisions (agreements and corrections) to the course memory. */
+  async function learnFrom(s, qs) {
+    if (!learning()) return;
+    const items = qs.map(q => {
+      const a = s.answers[q.id];
+      if (!a || !a.result || !(a.text || '').trim() || !(a.ai && a.ai.key === aiKey(a.text, q))) return null;
+      const overridden = Math.abs(effective(a) - a.result.suggested) > 1e-9;
+      return {
+        id: hashStr(qKey(q) + '|' + a.text), qkey: qKey(q), label: q.label, answer: a.text.slice(0, 1500),
+        aiMark: a.result.suggested, finalMark: effective(a), max: q.max, mode: state.settings.markMode || 'standard',
+        reason: overridden ? (a.reason || (a.textEdited ? 'text' : 'judgement')) : '', note: overridden ? (a.note || '') : ''
+      };
+    }).filter(Boolean);
+    if (!items.length) return;
+    try {
+      const r = await SRV.api('memory/record', { course: state.settings.course, items: items });
+      s.learnt = { count: r.saved, at: Date.now() };
+      state.memoryStats = r;
+      save();
+      const corr = items.filter(i => Math.abs(i.finalMark - i.aiMark) > 1e-9).length;
+      toast('The agents learnt from ' + r.saved + ' decision' + (r.saved === 1 ? '' : 's') + (corr ? ' (' + corr + ' correction' + (corr === 1 ? '' : 's') + ')' : '') + ' for ' + state.settings.course + '.', 5000);
+      if (currentTab === 'settings') renderMemory();
+    } catch (e) {
+      if (SRV.handleAuthError) SRV.handleAuthError(e);
+      toast('Could not save these decisions to the course memory: ' + e.message, 6000);
+    }
+  }
+
+  async function renderMemory() {
+    const box = $('memoryStatus');
+    if (!box) return;
+    box.innerHTML = '';
+    if (!serverAI) return;
+    if (!courseSet()) { box.append(el('span', { class: 'small muted', text: 'Enter the course code to let the agents learn from your marking.' })); return; }
+    try {
+      const r = await SRV.api('memory?course=' + encodeURIComponent(state.settings.course));
+      state.memoryStats = r;
+      box.append(el('span', { class: 'small', text: r.total
+        ? 'Course memory for ' + state.settings.course + ': ' + r.total + ' confirmed decision' + (r.total === 1 ? '' : 's') + ' on ' + r.questions + ' question' + (r.questions === 1 ? '' : 's') + ' (' + r.corrected + ' correction' + (r.corrected === 1 ? '' : 's') + ', ' + r.accepted + ' agreement' + (r.accepted === 1 ? '' : 's') + '; ' + r.mine + ' yours).'
+        : 'No decisions remembered for ' + state.settings.course + ' yet. Confirm scripts on the Review tab to teach the agents.' }));
+    } catch (e) { box.append(el('span', { class: 'small muted', text: 'Course memory unavailable: ' + e.message })); }
+  }
+
+  async function refineFromMemory() {
+    if (!courseSet()) { toast('Enter the course code in Settings first.'); switchTab('settings'); return; }
+    const btn = $('refineBtn');
+    btn.disabled = true;
+    const label = btn.textContent;
+    btn.textContent = 'Studying the corrections…';
+    try {
+      const r = await SRV.api('ai/refine', { course: state.settings.course, questions: rubric.questions.map(q => ({ qkey: qKey(q), label: q.label.replace(/^Q/i, ''), title: q.title || '', max: q.max, model: q.model, keywordGroups: q.keywordGroups })) });
+      if (!r.questions) toast('No examiner corrections yet for these questions. Confirm marked scripts first.', 6000);
+      else if (!r.suggestions.length) toast('The examiners\' corrections on ' + r.questions + ' question(s) show no clear pattern to add to the rubric yet.', 6000);
+      else {
+        state.rubricSuggestions = r.suggestions.map(sg => Object.assign({}, sg, { status: 'pending', source: 'memory' }));
+        save();
+        renderRubric();
+        toast(r.suggestions.length + ' suggestion(s) from the examiners\' corrections. Accept the ones you agree with.', 6000);
+      }
+    } catch (e) {
+      if (SRV.handleAuthError) SRV.handleAuthError(e);
+      toast('Could not suggest improvements: ' + e.message, 6000);
+    }
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+
   function renderResults() {
     renderCopying();
     const qs = rubric.questions;
@@ -1339,15 +1514,16 @@ Keywords:
     const chip = (label, val, cls) => el('span', { class: 'badge ' + (cls || 'grey') }, label + ': ', el('strong', { text: val }));
     const sum = $('summary');
     sum.innerHTML = '';
-    sum.append(
+    sum.append(...[
       chip('Scripts', done.length + ' (' + conf + ' confirmed)', 'blue'),
+      useAIMarking() ? chip('Marking mode', modeName(state.settings.markMode), 'blue') : null,
       chip('Mean total', done.length ? pct(S.mean(pcts), 1) : '–'),
       chip('Pass rate', done.length ? pct(passes / done.length, 0) : '–'),
       chip('Marks changed by examiner', reviewed ? changed + ' of ' + reviewed + ' (' + pct(changed / reviewed) + ')' : '–', 'amber'),
       chip('…after OCR text correction', changed ? pct(changedText / changed) : '–'),
       chip('…on amber/red questions', changed ? pct(changedFlagged / changed) : '–'),
       chip('Amber/red questions', answers ? pct(flagged / answers) : '–'),
-      chip('Median marking time', times.length ? S.median(times).toFixed(1) + ' min' : '–'));
+      chip('Median marking time', times.length ? S.median(times).toFixed(1) + ' min' : '–')].filter(Boolean));
   }
 
   function longCsv() {
@@ -1356,7 +1532,8 @@ Keywords:
     const rows = [['script', 'question', 'max', 'ocr_engines', 'ocr_recognisable_words', 'cosine', 'keyword_coverage', 'matched_keywords', 'missing_keywords',
       'tool_suggested', 'suggested_after_text_edits', 'final', 'review_status', 'overridden', 'override_reason', 'text_edited', 'confidence', 'off_topic', 'recognised_text',
       'formula_mark', 'ai_mark', 'ai_confidence', 'ai_rationale', 'ai_feedback', 'exact_transcription',
-      'accuracy_A', 'three_part_mark', 'inaccuracies', 'marking_method', 'possible_copying_with', 'question_type', 'method_marks', 'final_answer_marks', 'final_answer_check']];
+      'accuracy_A', 'three_part_mark', 'inaccuracies', 'marking_method', 'possible_copying_with', 'question_type', 'method_marks', 'final_answer_marks', 'final_answer_check',
+      'marking_mode', 'agents_coverage_K', 'checked_against_handwriting', 'examiner_precedents_used', 'reading_notes', 'examiner_note']];
     reviewable().forEach(s => {
       const engines = Array.from(new Set(s.pages.map(p => p.ocr && p.ocr.engine).filter(Boolean))).join('+');
       rubric.questions.forEach(q => {
@@ -1371,7 +1548,9 @@ Keywords:
           r.formula, a.ai ? a.ai.mark : '', a.ai ? a.ai.confidence : '', a.ai ? a.ai.rationale : '', a.ai ? a.ai.feedback : '', a.verbatim || '',
           r.three ? fmt(r.three.A, 2) : '', r.three ? r.three.suggested : '', a.ai && a.ai.inaccuracies ? a.ai.inaccuracies.join('; ') : '', r.method || 'formula', copyNote(s, q), q.type || 'prose',
           r.calc && r.calc.method !== null ? r.calc.method : '', r.calc && r.calc.answer !== null ? r.calc.answer : '',
-          r.calc && r.calc.check.available ? r.calc.check.details.map(d => (d.label ? d.label + ' ' : '') + 'expected ' + d.expected + ' found ' + (d.found || '-') + (d.ok ? ' OK' : ' WRONG')).join('; ') : '']);
+          r.calc && r.calc.check.available ? r.calc.check.details.map(d => (d.label ? d.label + ' ' : '') + 'expected ' + d.expected + ' found ' + (d.found || '-') + (d.ok ? ' OK' : ' WRONG')).join('; ') : '',
+          a.ai ? modeName(a.ai.mode) : '', a.ai && typeof a.ai.coverage === 'number' ? fmt(a.ai.coverage, 2) : '', a.ai ? (a.ai.withImages ? 1 : 0) : '',
+          a.ai ? a.ai.precedentsUsed || 0 : '', a.ai && a.ai.readingNotes ? a.ai.readingNotes.join('; ') : '', over ? a.note || '' : '']);
       });
     });
     return E.toCsv(rows);
@@ -1647,7 +1826,50 @@ Keywords:
         : el('p', { class: 'small muted', text: 'No reviewed marks yet.' }));
   }
 
+  /** How closely the tool's suggestions matched the examiners' confirmed marks, with cost and time. */
+  function renderAgreement() {
+    const out = $('agreementOut');
+    if (!out) return;
+    out.innerHTML = '';
+    const conf = state.scripts.filter(s => s.status === 'confirmed');
+    let n = 0, exact = 0, within1 = 0, absSum = 0, pf = 0, pfAgree = 0, seen = 0, imgs = 0;
+    const costs = [], procs = [];
+    conf.forEach(s => {
+      rubric.questions.forEach(q => {
+        const a = s.answers[q.id];
+        if (!a || !a.result || !(a.text || '').trim()) return;
+        n++;
+        const d = Math.abs(effective(a) - a.originalSuggested);
+        absSum += d;
+        if (d < 1e-9) exact++;
+        if (d <= 1 + 1e-9) within1++;
+        if (a.ai && a.ai.withImages) imgs++;
+      });
+      const t = scriptTotals(s);
+      pf++;
+      if ((t.tool >= t.passMark - 1e-9) === t.pass) pfAgree++;
+      if (s.cost && s.cost.calls) costs.push(s.cost.usd);
+      if (s.procMs) procs.push(s.procMs / 60000);
+      seen++;
+    });
+    const row = (k, v, note) => el('tr', null, el('td', { text: k }), el('td', { class: 'num' }, el('strong', { text: v })), el('td', { class: 'small muted', text: note || '' }));
+    out.append(el('h3', { text: 'Agents and tool against the examiners (this session)' }));
+    if (!n) { out.append(el('p', { class: 'small muted', text: 'Confirm some marked scripts on the Review tab to see how often the examiners agreed with the suggested marks.' })); return; }
+    out.append(el('table', null,
+      el('tr', null, el('th', { text: 'Measure' }), el('th', { class: 'num', text: 'Value' }), el('th', { text: '' })),
+      row('Answers compared', String(n), seen + ' confirmed script' + (seen === 1 ? '' : 's')),
+      row('Exactly the examiner\'s mark', pct(exact / n, 0)),
+      row('Within 1 mark of the examiner', pct(within1 / n, 0), 'target: 90% or more'),
+      row('Mean difference per answer', fmt(absSum / n, 2) + ' marks'),
+      row('Pass/fail decision agreed', pfAgree + ' of ' + pf + ' (' + pct(pfAgree / pf, 0) + ')', 'tool total vs examiner total'),
+      row('Answers checked against the handwriting', String(imgs), 'second look by the agents'),
+      row('AI cost per script', costs.length ? 'US$' + S.mean(costs).toFixed(3) : '–', costs.length ? 'mean of ' + costs.length + '; estimate from token use' : 'no AI calls recorded'),
+      row('Processing time per script', procs.length ? S.median(procs).toFixed(1) + ' min' : '–', 'reading, sorting and marking (median)')));
+    out.append(el('p', { class: 'small muted', text: 'For a formal check, have the lecturer double-mark about 20 scripts without looking at the suggestions, enter those marks in the reference column below and run the full analysis.' }));
+  }
+
   function renderEvaluation() {
+    renderAgreement();
     if (!$('evalCsv').value && state.evalCsv) $('evalCsv').value = state.evalCsv;
     if (!$('timeCsv').value && state.timeCsv) $('timeCsv').value = state.timeCsv;
     $('evalPass').value = state.settings.passPct;
@@ -1663,7 +1885,8 @@ Keywords:
     ['setStop', 'removeStopwords', 'bool'], ['setStem', 'stem', 'bool'], ['setPass', 'passPct', 'num'], ['setBand', 'bandPct', 'num'],
     ['setSeg', 'segMode', 'str'], ['setSubs', 'subs', 'str'], ['setEngine', 'engine', 'str'], ['setOcrEngine', 'ocrSpaceEngine', 'str'],
     ['setMethod', 'method', 'str'], ['setReadable', 'readable', 'bool'],
-    ['setW1', 'w1', 'num'], ['setW2', 'w2', 'num'], ['setW3', 'w3', 'num'], ['setCap', 'capInaccurate', 'bool'], ['setSpell', 'spellFix', 'bool'], ['setAiMap', 'aiMap', 'bool']
+    ['setW1', 'w1', 'num'], ['setW2', 'w2', 'num'], ['setW3', 'w3', 'num'], ['setCap', 'capInaccurate', 'bool'], ['setSpell', 'spellFix', 'bool'], ['setAiMap', 'aiMap', 'bool'],
+    ['setMarkMode', 'markMode', 'str'], ['setCourse', 'course', 'str'], ['setLearn', 'learn', 'bool'], ['setImageCheck', 'imageCheck', 'bool']
   ];
   const ppBindings = [['ppEnabled', 'enabled', 'bool'], ['ppRotate', 'autoRotate', 'bool'], ['ppFlatten', 'flatten', 'bool'], ['ppRules', 'eraseRules', 'bool'], ['ppPitch', 'targetPitch', 'num'], ['ppInk', 'inkOnly', 'bool'], ['ppLines', 'removeLines', 'bool'], ['ppMedian', 'median', 'num'], ['ppContrast', 'contrast', 'num'], ['ppSharpen', 'sharpen', 'num'], ['ppBinarize', 'binarize', 'str'], ['ppClosing', 'closing', 'num']];
 
@@ -1688,6 +1911,7 @@ Keywords:
     renderKeyStatus();
     $('ppContrastV').textContent = fmt(state.settings.pp.contrast);
     $('ppSharpenV').textContent = fmt(state.settings.pp.sharpen, 1);
+    renderMemory();
   }
 
   function renderKeyStatus() {
@@ -1710,6 +1934,8 @@ Keywords:
         if (t === 'num' && !isFinite(v)) { n.value = state.settings[k]; return; }
         state.settings[k] = v;
         if (k === 'engine') renderPrivacy();
+        if (k === 'course') { state.settings.course = String(v).trim().slice(0, 40); renderMemory(); }
+        if (k === 'markMode') toast(modeName(v) + ' marking. Answers already marked by the agents need re-marking: use "Mark all with AI" on the Review tab.', 6000);
         save();
         clearTimeout(rescoreTimer);
         rescoreTimer = setTimeout(() => { applyRubric(); save(); }, 300);
@@ -1742,6 +1968,13 @@ Keywords:
     $('forgetOcrKey').addEventListener('click', () => {
       if (!confirm('Remove the OCR.space API key from this device?')) return;
       apiKey = ''; $('setKey').value = ''; ST.setPref('ocrspaceKey', null); renderKeyStatus(); renderPrivacy();
+    });
+    $('memoryDelete').addEventListener('click', async () => {
+      if (!courseSet()) return;
+      const all = SRV.user && SRV.user.role === 'superadmin';
+      if (!confirm((all ? 'Delete everything the agents learnt for ' : 'Delete the decisions you taught the agents for ') + state.settings.course + '? This cannot be undone.')) return;
+      try { await SRV.api('memory/delete', { course: state.settings.course }); toast('Course memory deleted.'); } catch (e) { toast('Could not delete: ' + e.message, 6000); }
+      renderMemory();
     });
     $('resetSettings').addEventListener('click', () => {
       if (!confirm('Restore all scoring, OCR and preprocessing settings to their defaults?')) return;
@@ -1899,6 +2132,7 @@ Keywords:
       applyRubric(); renderRubric(); save();
     });
     $('rubricExport').addEventListener('click', () => download('rubric.txt', rt.value));
+    $('refineBtn').addEventListener('click', refineFromMemory);
     $('guideImport').addEventListener('change', async e => {
       const f = e.target.files[0];
       e.target.value = '';
@@ -1974,7 +2208,7 @@ Keywords:
       const btn = $('aiMarkAllBtn');
       btn.disabled = true;
       btn.textContent = 'Marking…';
-      try { await aiMarkScript(s, (q, k) => { btn.textContent = 'Marked ' + k + '…'; }); } catch (e) { toast('AI marking stopped: ' + e.message, 6000); }
+      try { await aiMarkScript(s, (q, k, second) => { btn.textContent = (second ? 'Checking handwriting ' : 'Marked ') + k + '…'; }); } catch (e) { toast('AI marking stopped: ' + e.message, 6000); }
       btn.disabled = false;
       btn.textContent = 'Mark all with AI';
       save();
@@ -1995,6 +2229,8 @@ Keywords:
       const pending = rubric.questions.filter(q => s.answers[q.id] && s.answers[q.id].status === 'pending');
       if (pending.length && !confirm(pending.length + ' question(s) have not been reviewed (' + pending.map(q => q.label).join(', ') + '). Accept their suggested marks and confirm?')) return;
       if (scriptTotals(s).nearPass && !confirm('This script is near the pass mark and should be re-marked in full. Confirm anyway?')) return;
+      // Only decisions the examiner made count as lessons; marks accepted unseen here do not.
+      const examined = rubric.questions.filter(q => s.answers[q.id] && s.answers[q.id].status !== 'pending');
       pending.forEach(q => { const a = s.answers[q.id]; a.final = a.result.suggested; a.status = 'accepted'; });
       rubric.questions.forEach(q => {
         const a = s.answers[q.id];
@@ -2004,6 +2240,7 @@ Keywords:
       s.status = 'confirmed';
       s.confirmedAt = Date.now();
       save();
+      learnFrom(s, examined);
       const next = reviewable().find(x => x.status === 'review');
       if (next) { state.selectedId = next.id; viewer.pageIdx = 0; toast('Confirmed. Next: ' + next.name); }
       else toast('Script confirmed. All processed scripts are confirmed.');

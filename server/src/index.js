@@ -209,34 +209,51 @@ export function createApp(options = {}) {
   };
 
   aiRoutes.post('/read', wrap(async (req, res) => {
-    const { image, mediaType } = req.body || {};
+    const { image, mediaType, context } = req.body || {};
     if (!IMAGE_TYPES.test(mediaType || '') || !b64ok(image)) return res.status(400).json({ error: 'Send a JPEG, PNG or WebP page image.' });
     const limit = req.user.monthlyPageLimit || 0;
     if (limit && pagesThisMonth(req.user.id) >= limit) return res.status(429).json({ error: `Monthly limit of ${limit} AI-read pages reached. Ask the administrator to raise it.` });
-    const out = await ai.readPage({ imageBase64: image, mediaType });
+    const out = await ai.readPage({ imageBase64: image, mediaType, context: typeof context === 'string' ? context.slice(0, 6000) : '' });
     record(req.user.id, 'read', out.usage);
-    res.json({ transcription: out.transcription, readable: out.readable, legibility: out.legibility, notes: out.notes });
+    res.json({ transcription: out.transcription, readable: out.readable, legibility: out.legibility, notes: out.notes, contextWords: out.context_words, cost: out.cost });
   }));
 
+  // Memory rows use the same column names as the Worker's D1 table.
+  const memoryRows = (course, qkey) => (db.memory || []).filter(r => r.course === course && (!qkey || r.qkey === qkey));
+
   aiRoutes.post('/grade', wrap(async (req, res) => {
-    const { question, answer, step } = req.body || {};
-    const q = question || {};
-    const max = Number(q.max);
-    if (!(max > 0 && max <= 1000) || typeof q.model !== 'string' || typeof answer !== 'string') return res.status(400).json({ error: 'Send the question (with max mark and model answer) and the answer text.' });
-    if (answer.length > 30000 || q.model.length > 30000) return res.status(400).json({ error: 'Answer or model answer is too long.' });
-    const groups = Array.isArray(q.keywordGroups) ? q.keywordGroups.filter(Array.isArray).map(g => g.map(String).slice(0, 20)).slice(0, 40) : [];
-    const out = await ai.gradeAnswer({
-      question: {
-          label: String(q.label || '').slice(0, 20), title: String(q.title || '').slice(0, 300), max, model: q.model, keywordGroups: groups,
-          type: q.type === 'calculation' ? 'calculation' : 'prose',
-          steps: Array.isArray(q.steps) ? q.steps.slice(0, 30).map(st => ({ marks: Math.max(0, Number(st && st.marks) || 0), text: String(st && st.text || '').slice(0, 400) })) : [],
-          answerMarks: Math.max(0, Number(q.answerMarks) || 0),
-          finalAnswer: String(q.finalAnswer || '').slice(0, 400), tolerance: String(q.tolerance || '').slice(0, 50), units: String(q.units || '').slice(0, 50)
-        },
-      answer, step: [0, 0.25, 0.5, 1].includes(Number(step)) ? Number(step) : 0.5
-    });
+    const r = ai.cleanGradeRequest(req.body || {}, b64ok);
+    if (r.error) return res.status(400).json({ error: r.error });
+    const precedents = r.memory ? ai.pickPrecedents(memoryRows(r.memory.course, r.memory.qkey)) : [];
+    const out = await ai.gradeAnswer({ ...r, precedents });
     record(req.user.id, 'grade', out.usage);
-    res.json({ mark: out.mark, accuracy: Math.max(0, Math.min(1, Number(out.accuracy) || 0)), inaccuracies: out.inaccuracies, finalAnswers: out.final_answers || [], methodMarks: Math.max(0, Number(out.method_marks) || 0), criteria: out.criteria, rationale: out.rationale, feedback: out.feedback, confidence: out.confidence });
+    res.json({
+      mark: out.mark, coverage: out.coverage, accuracy: out.accuracy, inaccuracies: out.inaccuracies, readingNotes: out.reading_notes,
+      finalAnswers: out.final_answers || [], methodMarks: Math.max(0, Number(out.method_marks) || 0), criteria: out.criteria,
+      rationale: out.rationale, feedback: out.feedback, confidence: out.confidence, mode: out.mode, precedentsUsed: precedents.length, cost: out.cost
+    });
+  }));
+
+  aiRoutes.post('/refine', wrap(async (req, res) => {
+    const B = req.body || {};
+    const course = ai.courseKey(B.course);
+    if (!course) return res.status(400).json({ error: 'Set the course code in Settings first.' });
+    const questions = [];
+    for (const q of (Array.isArray(B.questions) ? B.questions.slice(0, 100) : [])) {
+      const qkey = String(q && q.qkey || '').slice(0, 80);
+      if (!qkey || typeof q.model !== 'string') continue;
+      const rows = memoryRows(course, qkey).sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
+      const corr = rows.filter(x => x.verdict === 'corrected' && x.reason !== 'text');
+      if (!corr.length) continue;
+      const decisions = corr.slice(0, 25).concat(rows.filter(x => x.verdict === 'accepted').slice(0, 5))
+        .map(x => ({ verdict: x.verdict, aiMark: x.ai_mark, finalMark: x.final_mark, max: x.max, reason: x.reason, note: x.note, answer: x.answer }));
+      questions.push({ label: String(q.label || '').slice(0, 20), title: String(q.title || '').slice(0, 300), max: Number(q.max) || 0, model: q.model.slice(0, 20000),
+        keywordGroups: Array.isArray(q.keywordGroups) ? q.keywordGroups.filter(Array.isArray).map(g => g.map(String).slice(0, 20)).slice(0, 40) : [], decisions });
+    }
+    if (!questions.length) return res.json({ suggestions: [], questions: 0 });
+    const out = await ai.refineRubric({ questions });
+    record(req.user.id, 'refine', out.usage);
+    res.json({ suggestions: out.suggestions, questions: questions.length, cost: out.cost });
   }));
 
   aiRoutes.post('/map', wrap(async (req, res) => {
@@ -247,7 +264,7 @@ export function createApp(options = {}) {
     if (!qs.length || !transcription.length || transcription.join('\n').length + readable.join('\n').length > 300000) return res.status(400).json({ error: 'Send the rubric questions and the script text.' });
     const out = await ai.mapAnswers({ questions: qs, transcription, readable });
     record(req.user.id, 'map', out.usage);
-    res.json({ assignments: out.assignments, notes: out.notes });
+    res.json({ assignments: out.assignments, notes: out.notes, cost: out.cost });
   }));
 
   aiRoutes.post('/rubric', wrap(async (req, res) => {
@@ -257,10 +274,48 @@ export function createApp(options = {}) {
     } else if (!b64ok(file) || typeof mediaType !== 'string') return res.status(400).json({ error: 'Upload a PDF, Word (.docx), photo or text file.' });
     const out = await ai.rubricFromGuide({ fileBase64: file, mediaType, filename, text });
     record(req.user.id, 'rubric', out.usage);
-    res.json({ rubricText: out.rubricText, questions: out.questions, warnings: out.warnings, suggestions: out.suggestions || [] });
+    res.json({ rubricText: out.rubricText, questions: out.questions, warnings: out.warnings, suggestions: out.suggestions || [], cost: out.cost });
   }));
 
   app.use('/api/ai', aiRoutes);
+
+  // ------------------------------------------------------------ examiner memory
+  const memory = express.Router();
+  memory.use(auth.requireUser);
+  const memoryStats = (course, userId) => {
+    const rows = memoryRows(course);
+    const corrected = rows.filter(r => r.verdict === 'corrected').length;
+    return { course, total: rows.length, corrected, accepted: rows.length - corrected, mine: rows.filter(r => r.user_id === userId).length, questions: new Set(rows.map(r => r.qkey)).size };
+  };
+  memory.post('/record', (req, res) => {
+    const m = ai.cleanMemoryItems(req.body || {});
+    if (m.error) return res.status(400).json({ error: m.error });
+    db.memory = db.memory || [];
+    const now = new Date().toISOString();
+    let saved = 0;
+    for (const it of m.items) {
+      const row = { id: it.id, course: it.course, qkey: it.qkey, label: it.label, user_id: req.user.id, answer: it.answer, ai_mark: it.aiMark, final_mark: it.finalMark, max: it.max, verdict: it.verdict, reason: it.reason, note: it.note, mode: it.mode, created_at: now };
+      const i = db.memory.findIndex(r => r.id === it.id);
+      if (i < 0) { db.memory.push(row); saved++; } else if (db.memory[i].user_id === req.user.id) { db.memory[i] = row; saved++; }
+    }
+    if (db.memory.length > 100000) db.memory.splice(0, db.memory.length - 100000);
+    store.save();
+    res.json({ saved, ...memoryStats(m.course, req.user.id) });
+  });
+  memory.get('/', (req, res) => {
+    const course = ai.courseKey(req.query.course);
+    if (!course) return res.status(400).json({ error: 'Set the course code in Settings first.' });
+    res.json(memoryStats(course, req.user.id));
+  });
+  memory.post('/delete', (req, res) => {
+    const course = ai.courseKey((req.body || {}).course);
+    if (!course) return res.status(400).json({ error: 'Set the course code in Settings first.' });
+    const all = req.user.role === 'superadmin';
+    db.memory = (db.memory || []).filter(r => !(r.course === course && (all || r.user_id === req.user.id)));
+    store.save();
+    res.json(memoryStats(course, req.user.id));
+  });
+  app.use('/api/memory', memory);
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 
   // ------------------------------------------------------------ the browser app

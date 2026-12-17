@@ -82,7 +82,8 @@ The `server/` folder is the same backend as a Node.js/Express app, for hosts oth
 | `DATA_DIR` | yes | Folder on a persistent disk (the Docker image uses `/data`). |
 | `COOKIE_SECURE` | recommended | `true` on any HTTPS host (the default in production). |
 | `PORT` | no | Usually set by the host. Defaults to 8080. |
-| `CLAUDE_MODEL` | no | Defaults to `claude-opus-5-5`. |
+| `CLAUDE_MODEL` | no | Model for reading and marking. Defaults to `claude-opus-5-5`; `claude-sonnet-5-5` costs about half. |
+| `CLAUDE_MAP_MODEL` | no | Model for sorting answers into questions. Defaults to `claude-haiku-5-5` (falls back to `CLAUDE_MODEL` if it fails). |
 
 ## Option A: Render (simplest, about 10 minutes)
 

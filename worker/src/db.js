@@ -16,7 +16,13 @@ const SCHEMA = [
      month TEXT NOT NULL, input INTEGER NOT NULL DEFAULT 0, output INTEGER NOT NULL DEFAULT 0)`,
   `CREATE INDEX IF NOT EXISTS usage_user_month ON usage(user_id, month, kind)`,
   `CREATE TABLE IF NOT EXISTS login_failures (
-     key TEXT PRIMARY KEY, count INTEGER NOT NULL, first INTEGER NOT NULL, until INTEGER NOT NULL)`
+     key TEXT PRIMARY KEY, count INTEGER NOT NULL, first INTEGER NOT NULL, until INTEGER NOT NULL)`,
+  // Examiner memory: confirmed marking decisions (anonymised excerpts) that guide later marking.
+  `CREATE TABLE IF NOT EXISTS memory (
+     id TEXT PRIMARY KEY, course TEXT NOT NULL, qkey TEXT NOT NULL, label TEXT NOT NULL, user_id TEXT NOT NULL,
+     answer TEXT NOT NULL, ai_mark REAL NOT NULL, final_mark REAL NOT NULL, max REAL NOT NULL, verdict TEXT NOT NULL,
+     reason TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT 'standard', created_at TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS memory_course_q ON memory(course, qkey)`
 ];
 
 const readyByDb = new WeakMap();
