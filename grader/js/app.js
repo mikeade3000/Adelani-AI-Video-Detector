@@ -347,6 +347,30 @@ Keywords:
     const norm = t => String(t || '').toLowerCase().replace(/[^0-9a-z]+/g, ' ').trim();
     return q.id + '|' + hashStr(norm(q.title) || norm(q.model).slice(0, 300));
   }
+  /** Processing log of a script, for the Word report: what happened, when. */
+  function logEv(s, msg) {
+    if (!s) return;
+    s.log = s.log || [];
+    s.log.push({ t: Date.now(), m: String(msg).slice(0, 400) });
+    if (s.log.length > 400) s.log.splice(0, s.log.length - 400);
+  }
+  function logCompile(s) {
+    const found = rubric.questions.filter(q => s.answers[q.id] && (s.answers[q.id].text || '').trim()).map(q => q.label);
+    logEv(s, 'Answers ' + (s.mappedBy === 'agents' ? 'sorted into questions by the agents' : 'split on the question numbers') + ': ' +
+      (found.length ? found.join(', ') : 'none found') + (s.unassigned ? '; ' + s.unassigned.length + ' characters left unassigned' : '') + '.' +
+      (s.aiMap && s.aiMap.notes && s.aiMap.notes.length && s.mappedBy === 'agents' ? ' Notes: ' + s.aiMap.notes.join(' ') : ''));
+  }
+  function logMarking(s) {
+    const marked = rubric.questions.filter(q => { const a = s.answers[q.id]; return a && a.ai && (a.text || '').trim(); });
+    const errs = rubric.questions.filter(q => s.answers[q.id] && s.answers[q.id].aiError);
+    const imgs = marked.filter(q => s.answers[q.id].ai.withImages);
+    const prec = marked.reduce((n, q) => n + (s.answers[q.id].ai.precedentsUsed ? 1 : 0), 0);
+    const t = scriptTotals(s);
+    logEv(s, 'Marked by the agents (' + modeName(state.settings.markMode) + ' marking, ' + ({ formula3: 'three-part formula', ai: 'agents\' examiner mark', formula: 'two-part formula' }[state.settings.method] || state.settings.method) + '): ' +
+      marked.length + ' answer(s)' + (imgs.length ? '; second look at the handwriting for ' + imgs.map(q => q.label).join(', ') + (s.secondLook && s.secondLook.nearPass ? ' (script near the pass mark)' : '') : '') +
+      (prec ? '; ' + prec + ' guided by earlier examiner decisions' : '') + (errs.length ? '; failed for ' + errs.map(q => q.label).join(', ') : '') +
+      '. Suggested total ' + fmtMark(t.suggested) + ' / ' + fmtMark(t.max) + '.');
+  }
   function addCost(s, usd) {
     if (!s || typeof usd !== 'number' || !isFinite(usd)) return;
     s.cost = s.cost || { usd: 0, calls: 0 };
@@ -728,7 +752,7 @@ Keywords:
         done++;
         setProgress(done / files.length, 'Read ' + done + ' of ' + files.length + ' files');
       }
-      if (s.pages.length) state.scripts.push(s);
+      if (s.pages.length) { logEv(s, 'Uploaded ' + s.pages.length + ' page' + (s.pages.length === 1 ? '' : 's') + '.'); state.scripts.push(s); }
     }
     setProgress(1, 'Files added. Check each page, then run OCR.');
     save();
@@ -831,9 +855,15 @@ Keywords:
             };
             res.candidates.forEach(c => addCost(s, c.cost));
             p.error = null;
+            logEv(s, 'Page ' + (s.pages.indexOf(p) + 1) + ' read by ' + engineName(res.chosen.engine) +
+              (p.ocr.legibility ? ' (handwriting ' + p.ocr.legibility + ')' : '') + ': ' + pct(res.chosen.dictRatio, 0) + ' recognisable words' +
+              (p.ocr.flipped ? '; page was upside down and turned' : p.ocr.layout && Math.abs(p.ocr.layout.rotate || 0) > 45 ? '; page was sideways and turned' : '') +
+              (fixes ? '; ' + fixes.length + ' misread word(s) repaired' : '') +
+              (p.ocr.contextWords.length ? '; ' + p.ocr.contextWords.length + ' unclear word(s) recognised from the course vocabulary' : '') + '.');
           } catch (e) {
             console.error(e);
             p.error = e.message;
+            logEv(s, 'Page ' + (s.pages.indexOf(p) + 1) + ' could not be read: ' + e.message);
             toast(label + ': ' + e.message, 7000);
           }
           n++;
@@ -844,17 +874,19 @@ Keywords:
         if (finished) {
           if (canAIMap(s) && !stopRequested) {
             setProgress(n / total, s.name + ': sorting the answers into the rubric questions…');
-            try { await mapScript(s); } catch (e) { if (SRV.handleAuthError) SRV.handleAuthError(e); toast(s.name + ': could not sort answers with the agents (' + e.message + '); question numbers were used instead.', 7000); }
+            try { await mapScript(s); } catch (e) { if (SRV.handleAuthError) SRV.handleAuthError(e); logEv(s, 'Sorting answers with the agents failed (' + e.message + '); question numbers were used instead.'); toast(s.name + ': could not sort answers with the agents (' + e.message + '); question numbers were used instead.', 7000); }
           }
           compileScript(s);
+          logCompile(s);
           s.status = 'review';
           if (!state.selectedId) state.selectedId = s.id;
           if (useAIMarking() && !stopRequested) {
             setProgress(n / total, s.name + ': marking answers against the rubric with AI…');
             try {
               await aiMarkScript(s, (q, k, second) => setProgress(n / total, second ? s.name + ': second look at the handwriting (' + k + ')…' : s.name + ': AI marked ' + k + ' of ' + rubric.questions.length + ' answers'));
-            } catch (e) { toast(s.name + ': AI marking stopped: ' + e.message, 7000); }
-          }
+              logMarking(s);
+            } catch (e) { logEv(s, 'Marking by the agents stopped: ' + e.message); toast(s.name + ': AI marking stopped: ' + e.message, 7000); }
+          } else if (!useAIMarking()) logEv(s, 'Marked with the ' + (state.settings.method === 'formula' ? 'two-part formula (similarity + keywords)' : 'formula') + '.');
           s.procMs = (s.procMs || 0) + (Date.now() - started);
         } else if (s.status === 'processing') s.status = 'new';
         renderScripts();
@@ -1207,7 +1239,7 @@ Keywords:
     aiBtn.addEventListener('click', async () => {
       aiBtn.disabled = true;
       aiBtn.textContent = 'Marking…';
-      try { await aiMarkAnswer(a, q, s, !!(a.ai && a.ai.withImages)); } catch (e) { if (!(SRV.handleAuthError && SRV.handleAuthError(e))) { a.aiError = e.message; scoreAnswer(a, q); } }
+      try { await aiMarkAnswer(a, q, s, !!(a.ai && a.ai.withImages)); logEv(s, q.label + ' re-marked by the agents: ' + fmtMark(a.ai.mark) + ' / ' + fmtMark(q.max) + ' (' + modeName(a.ai.mode) + ').'); } catch (e) { if (!(SRV.handleAuthError && SRV.handleAuthError(e))) { a.aiError = e.message; scoreAnswer(a, q); } }
       aiBtn.disabled = locked;
       afterChange();
     });
@@ -1216,7 +1248,7 @@ Keywords:
       lookBtn.textContent = 'Looking…';
       a.pages = answerPages(s, q, a.verbatim);
       if (!a.pages.length) toast('No page could be matched to this answer; assign its page on the Scripts tab first.', 6000);
-      else try { await aiMarkAnswer(a, q, s, true); } catch (e) { if (!(SRV.handleAuthError && SRV.handleAuthError(e))) toast('Could not check the handwriting: ' + e.message, 6000); }
+      else try { await aiMarkAnswer(a, q, s, true); logEv(s, q.label + ' checked against the handwriting by the agents: ' + fmtMark(a.ai.mark) + ' / ' + fmtMark(q.max) + '.'); } catch (e) { if (!(SRV.handleAuthError && SRV.handleAuthError(e))) toast('Could not check the handwriting: ' + e.message, 6000); }
       lookBtn.disabled = locked;
       lookBtn.textContent = 'Check handwriting';
       afterChange();
@@ -1409,6 +1441,7 @@ Keywords:
     try {
       const r = await SRV.api('memory/record', { course: state.settings.course, items: items });
       s.learnt = { count: r.saved, at: Date.now() };
+      logEv(s, 'The agents learnt from ' + r.saved + ' examiner decision(s) for ' + state.settings.course + '.');
       state.memoryStats = r;
       save();
       const corr = items.filter(i => Math.abs(i.finalMark - i.aiMark) > 1e-9).length;
@@ -1554,6 +1587,290 @@ Keywords:
       });
     });
     return E.toCsv(rows);
+  }
+
+  // ------------------------------------------------------------ Word report
+
+  const METHOD_NAMES = { formula3: 'Three-part formula S = M × [w₁C + w₂K + w₃A]', ai: 'Agents\' examiner mark', formula: 'Two-part formula (similarity + keywords)' };
+  const READER_NAMES = { server: 'Adelani Super Intelligent Agents', best: 'Best of the agents and Tesseract', tesseract: 'Tesseract (offline, in the browser)', ocrspace: 'OCR.space', claude: 'AI reader (browser key)' };
+  const when = t => t ? new Date(t).toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–';
+  const usd = x => typeof x === 'number' && isFinite(x) ? 'US$' + x.toFixed(x < 1 ? 3 : 2) : '–';
+
+  async function pageJpeg(p, maxSide) {
+    const b = await ST.getBlob(p.id);
+    if (!b) return null;
+    const c = await O.blobToCanvas(b, p.rotation, maxSide);
+    const blob = await O.canvasToBlob(c, 'image/jpeg', 0.7);
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height };
+  }
+
+  /** A complete Word report: settings, summary, every student, every answer and every processing step. */
+  async function buildReport(withImages, onProgress) {
+    const D = window.GraderDocx;
+    const course = String(state.settings.course || '').trim();
+    const user = SRV.user && SRV.user.name ? SRV.user.name : '';
+    const doc = D.create({ title: 'Marking report' + (course ? ' — ' + course : ''), author: user, footer: '© 2026 Adelani Super Intelligent Agents · Marking report' + (course ? ' · ' + course : '') });
+    const all = state.scripts;
+    const done = reviewable();
+    const conf = done.filter(x => x.status === 'confirmed');
+    const totals = new Map(done.map(x => [x.id, scriptTotals(x)]));
+    const maxT = maxTotal();
+    const aiOn = useAIMarking();
+    const pairs = done.length > 1 ? copyingPairs() : [];
+
+    doc.title('Marking report' + (course ? ' — ' + course : ''));
+    doc.small('Generated ' + when(Date.now()) + (user ? ' by ' + user : '') + ' · Handwritten Theory Grader · Engine: Adelani Super Intelligent Agents');
+    doc.para([{ text: 'Every mark in this report was suggested by the tool and ', color: 'grey' }, { text: conf.length === done.length && done.length ? 'confirmed by the examiner.' : 'is final only for scripts marked "confirmed".', color: 'grey' }]);
+
+    // 1. How the marking was set up
+    doc.heading('1. How the marking was set up', 1);
+    const mem = state.memoryStats && state.memoryStats.course ? state.memoryStats : null;
+    doc.fields([
+      ['Course', course || 'not set'],
+      ['Rubric', rubric.questions.length + ' question part(s) in ' + rubric.groups.length + ' question(s); maximum ' + fmtMark(maxT) + ' marks' + (rubric.answerAny ? '; candidates answer any ' + rubric.answerAny + ' (best ' + rubric.answerAny + ' count)' : '')],
+      ['Reading of handwriting', READER_NAMES[state.settings.engine] || state.settings.engine],
+      ['Sorting answers into questions', serverAI && state.settings.aiMap !== false ? 'By the agents (student numbering first, content where numbers are missing)' : 'By the question numbers written by the student'],
+      ['Marking method', METHOD_NAMES[state.settings.method] || state.settings.method],
+      aiOn ? ['Marking mode', modeName(state.settings.markMode)] : null,
+      state.settings.method === 'formula3' ? ['Formula weights', 'w₁ (similarity C) ' + fmt(state.settings.w1) + ', w₂ (rubric points K) ' + fmt(state.settings.w2) + ', w₃ (accuracy A) ' + fmt(state.settings.w3) + (state.settings.capInaccurate ? '; accuracy safeguard on' : '')] : null,
+      state.settings.method === 'formula' ? ['Formula settings', 'w ' + fmt(state.settings.w) + ', keyword threshold θ ' + fmt(state.settings.theta) + ', τ ' + fmt(state.settings.tau)] : null,
+      ['Rounding', 'Marks rounded to ' + (state.settings.step || 'no') + ' step'],
+      ['Pass mark', state.settings.passPct + '% (' + fmtMark(state.settings.passPct / 100 * maxT) + ' marks); scripts within ' + state.settings.bandPct + '% are flagged for full re-marking'],
+      aiOn ? ['Second look at the handwriting', state.settings.imageCheck ? 'On (uncertain answers and near-pass scripts)' : 'Off'] : null,
+      aiOn ? ['Learning from examiners', learning() ? 'On for ' + course + (mem ? ' (' + mem.total + ' decisions remembered: ' + mem.corrected + ' corrections, ' + mem.accepted + ' agreements)' : '') : 'Off'] : null
+    ].filter(Boolean));
+
+    // 2. Summary
+    doc.heading('2. Summary of results', 1);
+    const pcts = done.map(x => totals.get(x.id).final / (totals.get(x.id).max || 1));
+    const passes = done.filter(x => totals.get(x.id).pass).length;
+    let costAll = 0, callsAll = 0, procAll = 0;
+    all.forEach(x => { if (x.cost) { costAll += x.cost.usd; callsAll += x.cost.calls; } procAll += x.procMs || 0; });
+    let flaggedQ = 0, answeredQ = 0, changedQ = 0, reviewedQ = 0;
+    done.forEach(x => rubric.questions.forEach(q => {
+      const a = x.answers[q.id];
+      if (!a || !a.result || !(a.text || '').trim()) return;
+      answeredQ++;
+      if (a.result.confidence !== 'green') flaggedQ++;
+      if (a.status !== 'pending') { reviewedQ++; if (Math.abs(effective(a) - a.originalSuggested) > 1e-9) changedQ++; }
+    }));
+    doc.fields([
+      ['Scripts uploaded', String(all.length)],
+      ['Processed', done.length + (all.length - done.length ? ' (' + (all.length - done.length) + ' not yet processed)' : '')],
+      ['Confirmed by the examiner', conf.length + ' of ' + done.length],
+      ['Mean score', done.length ? pct(S.mean(pcts), 1) : '–'],
+      ['Median score', done.length ? pct(S.median(pcts), 1) : '–'],
+      ['Highest / lowest', done.length ? pct(Math.max(...pcts), 0) + ' / ' + pct(Math.min(...pcts), 0) : '–'],
+      ['Pass rate', done.length ? passes + ' of ' + done.length + ' (' + pct(passes / done.length, 0) + ')' : '–'],
+      ['Near the pass mark (re-mark in full)', String(done.filter(x => totals.get(x.id).nearPass).length)],
+      ['Answers flagged for checking (amber/red)', answeredQ ? flaggedQ + ' of ' + answeredQ + ' (' + pct(flaggedQ / answeredQ, 0) + ')' : '–'],
+      ['Marks changed by the examiner', reviewedQ ? changedQ + ' of ' + reviewedQ + ' reviewed answers (' + pct(changedQ / reviewedQ, 0) + ')' : '–'],
+      ['Possible copying', pairs.length ? pairs.length + ' pair(s) of answers (see section 6)' : 'None found'],
+      ['AI cost (estimate)', callsAll ? usd(costAll) + ' in total, ' + callsAll + ' AI calls; ' + usd(costAll / Math.max(1, done.length)) + ' per processed script' : '–'],
+      ['Processing time', procAll ? (procAll / 60000).toFixed(1) + ' min in total' : '–']
+    ]);
+    if (done.length) {
+      const bands = [[0, 40], [40, 50], [50, 60], [60, 70], [70, 80], [80, 101]];
+      doc.para({ text: 'Score distribution', bold: true }, { keepNext: true });
+      doc.table([['Score band'].concat(bands.map(b => b[1] > 100 ? b[0] + '–100%' : b[0] + '–' + (b[1] - 1) + '%')),
+        ['Students'].concat(bands.map(b => String(pcts.filter(v => v * 100 >= b[0] - 1e-9 && v * 100 < b[1] - 1e-9).length)))], { header: true });
+    }
+
+    // 3. All students
+    doc.heading('3. Results for all students', 1);
+    const resRows = [['#', 'Student', 'Total', '%', 'Decision', 'Status', 'Flags']];
+    all.forEach((x, i) => {
+      const t = totals.get(x.id);
+      if (!t) { resRows.push([String(i + 1), x.name, '–', '–', '–', { text: 'not processed', color: 'grey' }, x.pages.some(p => p.error) ? 'page reading failed' : '']); return; }
+      const fl = [];
+      if (t.nearPass) fl.push('near pass mark');
+      if (t.dropped.length) fl.push('not counted: ' + t.dropped.map(n => 'Q' + n).join(', '));
+      if (pairs.some(pr => pr.a.script === x.id || pr.b.script === x.id)) fl.push('possible copying');
+      const reds = rubric.questions.filter(q => x.answers[q.id] && x.answers[q.id].result && x.answers[q.id].result.confidence === 'red' && (x.answers[q.id].text || '').trim()).length;
+      if (reds) fl.push(reds + ' red');
+      resRows.push([String(i + 1), x.name, fmtMark(t.final) + ' / ' + fmtMark(t.max), pct(t.final / t.max, 0),
+        { text: t.pass ? 'Pass' : 'Fail', bold: true, color: t.pass ? 'green' : 'red' },
+        { text: x.status === 'confirmed' ? 'Confirmed' : 'Awaiting review', color: x.status === 'confirmed' ? 'green' : 'amber' }, fl.join('; ')]);
+    });
+    doc.table(resRows, { header: true, widths: [0.05, 0.22, 0.12, 0.07, 0.09, 0.15, 0.3] });
+
+    // 4. Questions
+    if (done.length) {
+      doc.heading('4. Question analysis', 1);
+      const qRows = [['Question', 'Max', 'Answered', 'Mean mark', 'Mean %', 'Changed by examiner', 'Flagged']];
+      rubric.questions.forEach(q => {
+        const as = done.map(x => x.answers[q.id]).filter(a => a && a.result && (a.text || '').trim());
+        const marks = as.map(effective);
+        const ch = as.filter(a => a.status !== 'pending' && Math.abs(effective(a) - a.originalSuggested) > 1e-9).length;
+        const fl = as.filter(a => a.result.confidence !== 'green').length;
+        qRows.push([q.label + (q.title ? ' ' + q.title.slice(0, 50) : ''), fmtMark(q.max), as.length + ' / ' + done.length,
+          as.length ? fmt(S.mean(marks), 2) : '–', as.length ? pct(S.mean(marks) / q.max, 0) : '–', String(ch), String(fl)]);
+      });
+      doc.table(qRows, { header: true, widths: [0.34, 0.07, 0.11, 0.11, 0.09, 0.16, 0.12] });
+    }
+
+    // 5. Agreement
+    doc.heading('5. Agreement between the tool and the examiners', 1);
+    const ag = agreementStats();
+    if (!ag.n) doc.para('No confirmed scripts yet, so agreement cannot be measured.');
+    else doc.fields([
+      ['Answers compared', ag.n + ' (from ' + ag.seen + ' confirmed script' + (ag.seen === 1 ? '' : 's') + ')'],
+      ['Exactly the examiner\'s mark', pct(ag.exact / ag.n, 0)],
+      ['Within 1 mark of the examiner', pct(ag.within1 / ag.n, 0) + ' (target 90% or more)'],
+      ['Mean difference per answer', fmt(ag.absSum / ag.n, 2) + ' marks'],
+      ['Pass/fail decision agreed', ag.pfAgree + ' of ' + ag.pf + ' (' + pct(ag.pfAgree / ag.pf, 0) + ')'],
+      ['Answers checked against the handwriting', String(ag.imgs)],
+      ['AI cost per confirmed script', ag.costs.length ? usd(S.mean(ag.costs)) : '–'],
+      ['Processing time per script (median)', ag.procs.length ? S.median(ag.procs).toFixed(1) + ' min' : '–']
+    ]);
+    doc.small('The suggested mark compared here is the tool\'s first suggestion, before any correction of the text. For a formal evaluation, double-mark a sample of scripts independently and use the Evaluation tab.');
+
+    // 6. Copying
+    doc.heading('6. Possible copying between students', 1);
+    if (!pairs.length) doc.para(done.length > 1 ? 'No pairs of answers shared unusually long identical passages.' : 'Needs at least two processed scripts.');
+    else {
+      doc.table([['Question', 'Students', 'Shared wording', 'Level', 'Identical passage']].concat(pairs.map(pr => {
+        const q = qById(pr.qid);
+        return [q ? q.label : pr.qid, pr.a.scriptName + ' and ' + pr.b.scriptName, Math.round(pr.containment * 100) + '% (' + pr.longestRun + ' words in a row)',
+          { text: pr.level === 'likely' ? 'Likely copied' : 'Possible', color: pr.level === 'likely' ? 'red' : 'amber', bold: true }, '"' + String(pr.passage).slice(0, 200) + (String(pr.passage).length > 200 ? '…' : '') + '"'];
+      })), { header: true, widths: [0.09, 0.22, 0.17, 0.12, 0.4] });
+      doc.small('Shared wording is evidence to look into, not proof: model answers, set texts and common phrasing can also produce matches.');
+    }
+
+    // 7. Each student
+    doc.heading('7. Student reports', 1);
+    doc.small('One section per student: pages, how they were read and sorted, every answer with its mark and the reasons for it, the examiner\'s decisions and a log of each processing step.');
+    for (let i = 0; i < all.length; i++) {
+      const x = all[i];
+      if (onProgress) onProgress(i, all.length);
+      const t = totals.get(x.id);
+      doc.heading('Student: ' + x.name, 2, { pageBreakBefore: true });
+      const engines = Array.from(new Set(x.pages.map(p => p.ocr && engineName(p.ocr.engine)).filter(Boolean))).join(', ');
+      const imgN = t ? rubric.questions.filter(q => x.answers[q.id] && x.answers[q.id].ai && x.answers[q.id].ai.withImages).length : 0;
+      doc.fields([
+        ['Status', x.status === 'confirmed' ? 'Confirmed by the examiner ' + when(x.confirmedAt) : x.status === 'review' ? 'Marked, awaiting the examiner\'s review' : 'Not processed yet'],
+        t ? ['Final total', fmtMark(t.final) + ' / ' + fmtMark(t.max) + ' (' + pct(t.final / t.max, 0) + ') — ' + (t.pass ? 'PASS' : 'FAIL')] : null,
+        t ? ['Suggested by the tool', fmtMark(t.suggested) + ' / ' + fmtMark(t.max) + (t.nearPass ? ' — near the pass mark: re-mark in full' : '')] : null,
+        t && rubric.answerAny ? ['Questions counted', t.counted.map(n => 'Q' + n).join(', ') + (t.dropped.length ? ' (not counted: ' + t.dropped.map(n => 'Q' + n).join(', ') + ')' : '')] : null,
+        ['Pages', x.pages.length + (engines ? ', read by ' + engines : '')],
+        t ? ['Answers sorted', x.mappedBy === 'agents' ? 'By the agents' : 'By the question numbers'] : null,
+        imgN ? ['Second look at the handwriting', imgN + ' answer(s)'] : null,
+        x.timeMs ? ['Examiner\'s review time', mmss(x.timeMs)] : null,
+        x.procMs ? ['Processing time', (x.procMs / 60000).toFixed(1) + ' min'] : null,
+        x.cost && x.cost.calls ? ['AI cost (estimate)', usd(x.cost.usd) + ' (' + x.cost.calls + ' calls)'] : null,
+        x.learnt ? ['Taught to the agents', x.learnt.count + ' decision(s) on ' + when(x.learnt.at)] : null
+      ].filter(Boolean));
+
+      doc.heading('Pages and reading', 3);
+      doc.table([['Page', 'Read by', 'Handwriting', 'Recognisable words', 'Notes']].concat(x.pages.map((p, pi) => {
+        const o = p.ocr;
+        const notes = [];
+        if (p.error) notes.push('Error: ' + p.error);
+        if (o) {
+          if (o.flipped) notes.push('upside down, turned');
+          else if (o.layout && Math.abs(o.layout.rotate || 0) > 45) notes.push('sideways, turned');
+          if (o.fixes && o.fixes.length) notes.push(o.fixes.length + ' misread word(s) repaired: ' + o.fixes.slice(0, 5).map(f => f.from + ' → ' + f.to).join(', '));
+          if (o.contextWords && o.contextWords.length) notes.push('recognised from course vocabulary: ' + o.contextWords.slice(0, 6).join(', '));
+          if (o.notes) notes.push(o.notes);
+        }
+        if (p.assign && p.assign !== 'auto') notes.push('assigned by hand to ' + ((qById(p.assign) || {}).label || p.assign));
+        return [String(pi + 1), o ? engineName(o.engine) : '–', o && o.legibility ? o.legibility : '–', o ? pct(o.dictRatio, 0) : '–', notes.join('; ')];
+      })), { header: true, widths: [0.07, 0.2, 0.12, 0.15, 0.46] });
+      if (withImages) {
+        for (let pi = 0; pi < x.pages.length; pi++) {
+          try {
+            const im = await pageJpeg(x.pages[pi], 1000);
+            if (im) doc.image(im.bytes, im.w, im.h, 9, x.name + ' — page ' + (pi + 1));
+          } catch (e) { /* image missing: skip */ }
+        }
+      }
+      if (x.mappedBy === 'agents' && x.aiMap && x.aiMap.notes && x.aiMap.notes.length) { doc.para({ text: 'Notes from sorting the answers', bold: true }, { keepNext: true }); doc.bullets(x.aiMap.notes); }
+      if (t && (x.unassigned || '').trim()) { doc.para({ text: 'Text not assigned to any question', bold: true }, { keepNext: true }); doc.para({ text: x.unassigned.slice(0, 3000), color: 'grey' }, { shade: 'F4F5F7' }); }
+
+      if (t) {
+        doc.heading('Marks', 3);
+        const conf3 = { green: ['Confident', 'green'], amber: ['Check', 'amber'], red: ['Check carefully', 'red'] };
+        const answeredQs = rubric.questions.filter(q => x.answers[q.id] && x.answers[q.id].result && (x.answers[q.id].text || '').trim());
+        doc.table([['Question', 'Max', 'Suggested', 'Final', 'Examiner', 'Flag']].concat(answeredQs.map(q => {
+          const a = x.answers[q.id];
+          const changed = a.status !== 'pending' && Math.abs(effective(a) - a.originalSuggested) > 1e-9;
+          const c = conf3[a.result.confidence] || ['–', 'grey'];
+          return [q.label, fmtMark(q.max), fmtMark(a.originalSuggested), { text: fmtMark(effective(a)), bold: true },
+            a.status === 'pending' ? { text: 'not reviewed', color: 'grey' } : changed ? { text: 'changed' + (a.reason ? ' (' + ({ text: 'text corrected', judgement: 'judgement', other: 'other' }[a.reason] || a.reason) + ')' : ''), color: 'blue' } : { text: 'accepted', color: 'green' },
+            { text: c[0], color: c[1] }];
+        })), { header: true, widths: [0.14, 0.08, 0.13, 0.1, 0.33, 0.22] });
+        const missing = rubric.questions.filter(q => !answeredQs.includes(q)).map(q => q.label);
+        if (missing.length) doc.small('No answer found for: ' + missing.join(', ') + '.');
+
+        for (const q of answeredQs) {
+          const a = x.answers[q.id], r = a.result;
+          const ai = a.ai && a.ai.key === aiKey(a.text, q) ? a.ai : (a.ai || null);
+          doc.heading(q.label + (q.title ? ' — ' + q.title : '') + '   ·   ' + fmtMark(effective(a)) + ' / ' + fmtMark(q.max), 3);
+          doc.para({ text: 'Student\'s answer' + (a.readable && a.text === a.readable ? ' (readable version)' : ''), bold: true, size: 9 }, { keepNext: true, spaceAfter: 20 });
+          doc.para({ text: a.text.slice(0, 6000) }, { shade: 'F4F5F7' });
+          if (a.verbatim && a.verbatim !== a.text) doc.small('Exactly as written: ' + a.verbatim.slice(0, 3000));
+          if (a.textEdited) doc.small('The examiner corrected the recognised text before the final mark.');
+          const how = [];
+          if (r.calc) how.push(['How the mark was reached', 'Method ' + fmtMark(r.calc.method || 0) + ' / ' + fmtMark(r.calc.stepsTotal) + ' + final answer ' + fmtMark(r.calc.answer || 0) + ' / ' + fmtMark(r.calc.answerMarks) + ' = ' + fmtMark(r.suggested) +
+            (r.calc.check.available ? '; answer check: ' + r.calc.check.details.map(d => (d.label ? d.label + ' ' : '') + 'expected ' + d.expected + ', found ' + (d.found || '—') + (d.ok ? ' ✓' : ' ✗')).join('; ') : '')]);
+          else if (r.three && r.method === 'formula3') how.push(['How the mark was reached', 'S = ' + fmtMark(q.max) + ' × [' + r.three.weights.map(w => fmt(w, 2)).join(', ') + ' · (C ' + fmt(r.three.C) + ', K ' + fmt(r.three.K) + ', A ' + fmt(r.three.A) + ')] = ' + fmt(r.three.raw) + ' → ' + fmtMark(r.three.suggested) + (r.three.capped ? ' (capped: mostly inaccurate)' : '')]);
+          else how.push(['How the mark was reached', (r.method === 'ai' ? 'Agents\' examiner mark ' : 'Formula: similarity ' + fmt(r.cosine) + ', keyword coverage ' + (r.coverage === null ? 'n/a' : fmt(r.coverage)) + ' → ') + fmtMark(r.suggested)]);
+          if (ai) how.push(['Agents\' examiner mark', fmtMark(ai.mark) + ' / ' + fmtMark(q.max) + ' · ' + ai.confidence + ' confidence · ' + modeName(ai.mode) + ' marking' +
+            (ai.withImages ? ' · checked against the handwriting' : '') + (ai.precedentsUsed ? ' · guided by ' + ai.precedentsUsed + ' earlier examiner decision(s)' : '')]);
+          if (r.matched && r.matched.length && !r.calc) how.push(['Rubric keywords found', r.matched.map(m => m.keyword).join(', ')]);
+          if (r.missed && r.missed.length && !r.calc) how.push(['Rubric keywords missing', r.missed.map(m => m.keywords[0]).join(', ')]);
+          const changed = a.status !== 'pending' && Math.abs(effective(a) - a.originalSuggested) > 1e-9;
+          how.push(['Examiner\'s decision', a.status === 'pending' ? 'Not reviewed individually' + (x.status === 'confirmed' ? ' (accepted when the script was confirmed)' : '') :
+            changed ? 'Changed ' + fmtMark(a.originalSuggested) + ' → ' + fmtMark(effective(a)) + (a.reason ? ' — ' + ({ text: 'recognised text corrected', judgement: 'different judgement of quality', other: 'other reason' }[a.reason] || a.reason) : '') + (a.note ? '; note: "' + a.note + '"' : '') :
+              'Accepted the suggested mark']);
+          doc.fields(how);
+          if (ai && ai.criteria && ai.criteria.length) doc.table([['Rubric point', 'Marks', 'Evidence in the answer']].concat(ai.criteria.map(c => [c.point, fmtMark(c.awarded) + ' / ' + fmtMark(c.available), c.evidence])), { header: true, widths: [0.36, 0.12, 0.52] });
+          if (ai && ai.rationale) doc.para([{ text: 'Reasoning: ', bold: true }, ai.rationale]);
+          if (ai && ai.inaccuracies && ai.inaccuracies.length) { doc.para({ text: 'Inaccuracies found', bold: true }, { keepNext: true, spaceAfter: 20 }); doc.bullets(ai.inaccuracies); }
+          if (ai && ai.readingNotes && ai.readingNotes.length) { doc.para({ text: 'How unclear words were read', bold: true }, { keepNext: true, spaceAfter: 20 }); doc.bullets(ai.readingNotes); }
+          if (r.reasons && r.reasons.length) { doc.para({ text: 'Flags for the examiner', bold: true }, { keepNext: true, spaceAfter: 20 }); doc.bullets(r.reasons); }
+          const cp = pairs.filter(pr => pr.qid === q.id && (pr.a.script === x.id || pr.b.script === x.id));
+          if (cp.length) doc.para({ text: 'Possible copying: ' + cp.map(pr => (pr.a.script === x.id ? pr.b : pr.a).scriptName + ' (' + Math.round(pr.containment * 100) + '%, ' + pr.level + ')').join('; '), color: 'red' });
+          if (ai && ai.feedback) doc.para([{ text: 'Feedback for the student: ', bold: true }, ai.feedback]);
+          if (a.aiError) doc.para({ text: 'Marking by the agents failed: ' + a.aiError, color: 'red' });
+        }
+      }
+
+      doc.heading('Processing log', 3);
+      const log = (x.log || []).slice();
+      if (!log.length) doc.small('No steps were logged for this script (it was processed before logging was added, or not yet processed).');
+      else doc.table([['Time', 'What happened']].concat(log.map(e => [when(e.t), e.m])), { header: true, widths: [0.22, 0.78], size: 8.5 });
+    }
+
+    // Appendix
+    doc.heading('Appendix: the rubric used', 1, { pageBreakBefore: true });
+    doc.para({ text: state.rubricText || '', mono: true, size: 8 });
+    return doc.toBytes();
+  }
+
+  async function downloadReport() {
+    if (!state.scripts.length) { toast('Upload and process scripts first.'); return; }
+    const btns = ['reportBtn', 'reportBtn2'].map($).filter(Boolean);
+    btns.forEach(b => { b.disabled = true; b.dataset.label = b.textContent; b.textContent = 'Preparing report…'; });
+    timerPause();
+    try {
+      const bytes = await buildReport(!!($('reportImages') && $('reportImages').checked), (i, n) => btns.forEach(b => { b.textContent = 'Preparing report… ' + (i + 1) + '/' + n; }));
+      const course = String(state.settings.course || '').replace(/[^0-9A-Za-z]+/g, '');
+      const name = 'Marking-report' + (course ? '-' + course : '') + '-' + new Date().toISOString().slice(0, 10) + '.docx';
+      const url = URL.createObjectURL(new Blob([bytes], { type: window.GraderDocx.MIME }));
+      const link = el('a', { href: url, download: name });
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      toast('Report downloaded: ' + name);
+    } catch (e) {
+      console.error(e);
+      toast('Could not create the report: ' + e.message, 7000);
+    } finally {
+      btns.forEach(b => { b.disabled = false; b.textContent = b.dataset.label || 'Download full report (Word)'; });
+      timerResume();
+    }
   }
 
   function wideCsv() {
@@ -1827,10 +2144,8 @@ Keywords:
   }
 
   /** How closely the tool's suggestions matched the examiners' confirmed marks, with cost and time. */
-  function renderAgreement() {
-    const out = $('agreementOut');
-    if (!out) return;
-    out.innerHTML = '';
+  /** Tool suggestions against the examiners' confirmed marks, plus AI cost and time (confirmed scripts). */
+  function agreementStats() {
     const conf = state.scripts.filter(s => s.status === 'confirmed');
     let n = 0, exact = 0, within1 = 0, absSum = 0, pf = 0, pfAgree = 0, seen = 0, imgs = 0;
     const costs = [], procs = [];
@@ -1852,6 +2167,14 @@ Keywords:
       if (s.procMs) procs.push(s.procMs / 60000);
       seen++;
     });
+    return { n, exact, within1, absSum, pf, pfAgree, seen, imgs, costs, procs };
+  }
+
+  function renderAgreement() {
+    const out = $('agreementOut');
+    if (!out) return;
+    out.innerHTML = '';
+    const { n, exact, within1, absSum, pf, pfAgree, seen, imgs, costs, procs } = agreementStats();
     const row = (k, v, note) => el('tr', null, el('td', { text: k }), el('td', { class: 'num' }, el('strong', { text: v })), el('td', { class: 'small muted', text: note || '' }));
     out.append(el('h3', { text: 'Agents and tool against the examiners (this session)' }));
     if (!n) { out.append(el('p', { class: 'small muted', text: 'Confirm some marked scripts on the Review tab to see how often the examiners agreed with the suggested marks.' })); return; }
@@ -2208,7 +2531,7 @@ Keywords:
       const btn = $('aiMarkAllBtn');
       btn.disabled = true;
       btn.textContent = 'Marking…';
-      try { await aiMarkScript(s, (q, k, second) => { btn.textContent = (second ? 'Checking handwriting ' : 'Marked ') + k + '…'; }); } catch (e) { toast('AI marking stopped: ' + e.message, 6000); }
+      try { await aiMarkScript(s, (q, k, second) => { btn.textContent = (second ? 'Checking handwriting ' : 'Marked ') + k + '…'; }); logMarking(s); } catch (e) { toast('AI marking stopped: ' + e.message, 6000); }
       btn.disabled = false;
       btn.textContent = 'Mark all with AI';
       save();
@@ -2225,7 +2548,7 @@ Keywords:
     $('confirmBtn').addEventListener('click', () => {
       const s = selected();
       if (!s) return;
-      if (s.status === 'confirmed') { s.status = 'review'; s.confirmedAt = null; save(); renderReview(); return; }
+      if (s.status === 'confirmed') { s.status = 'review'; s.confirmedAt = null; logEv(s, 'Reopened by the examiner.'); save(); renderReview(); return; }
       const pending = rubric.questions.filter(q => s.answers[q.id] && s.answers[q.id].status === 'pending');
       if (pending.length && !confirm(pending.length + ' question(s) have not been reviewed (' + pending.map(q => q.label).join(', ') + '). Accept their suggested marks and confirm?')) return;
       if (scriptTotals(s).nearPass && !confirm('This script is near the pass mark and should be re-marked in full. Confirm anyway?')) return;
@@ -2239,6 +2562,14 @@ Keywords:
       timerPause();
       s.status = 'confirmed';
       s.confirmedAt = Date.now();
+      {
+        const t = scriptTotals(s);
+        const pendingAnswered = pending.filter(q => (s.answers[q.id].text || '').trim()).length;
+        const changedQs = rubric.questions.filter(q => { const a = s.answers[q.id]; return a && a.result && Math.abs(effective(a) - a.originalSuggested) > 1e-9; });
+        logEv(s, 'Confirmed by the examiner: ' + fmtMark(t.final) + ' / ' + fmtMark(t.max) + ' (' + (t.pass ? 'pass' : 'fail') + '); ' +
+          (changedQs.length ? 'marks changed for ' + changedQs.map(q => q.label).join(', ') : 'all suggested marks kept') +
+          (pendingAnswered ? '; ' + pendingAnswered + ' answered question(s) accepted without individual review' : '') + '.');
+      }
       save();
       learnFrom(s, examined);
       const next = reviewable().find(x => x.status === 'review');
@@ -2257,6 +2588,8 @@ Keywords:
     $('exportCsvLong').addEventListener('click', () => download('marks-per-question.csv', longCsv(), 'text/csv'));
     $('exportCsvWide').addEventListener('click', () => download('marks-per-script.csv', wideCsv(), 'text/csv'));
     $('exportJson').addEventListener('click', exportSession);
+    $('reportBtn').addEventListener('click', downloadReport);
+    $('reportBtn2').addEventListener('click', downloadReport);
     $('printBtn').addEventListener('click', () => window.print());
     $('newUserForm').addEventListener('submit', createUser);
     $('refreshUsers').addEventListener('click', renderUsers);

@@ -172,6 +172,8 @@
       <div class="row spread">
         <h2>Results</h2>
         <div class="row no-print">
+          <button class="btn small primary" id="reportBtn" title="Word document: every student, every answer, every mark and each processing step">Download full report (Word)</button>
+          <label class="check small" title="Adds a photo of each page to the report (larger file)"><input type="checkbox" id="reportImages" /> with page photos</label>
           <button class="btn small" id="exportCsvLong">Export marks CSV (per question)</button>
           <button class="btn small" id="exportCsvWide">Export marks CSV (per script)</button>
           <button class="btn small" id="exportJson">Save session (.json)</button>
@@ -277,6 +279,7 @@
             <small>The agents learn per course: every lecturer marking this course code shares what was learnt.</small></div>
           <label class="check"><input type="checkbox" id="setLearn" /> Learn from my confirmed marks: when you confirm a script, your agreements and corrections (with your reason and note) are kept for this course and guide later marking of the same questions</label>
           <div class="row spread" style="margin-top:4px"><div id="memoryStatus"></div><button class="btn small danger" id="memoryDelete" type="button">Delete course memory</button></div>
+          <div class="row" style="margin-top:6px"><button class="btn small primary" id="reportBtn2" type="button">Download full report for this course (Word)</button><small class="muted">All uploaded students, their marks and everything that happened while grading them.</small></div>
           <p class="small muted">Only short excerpts of answers are kept, with names, registration numbers and e-mail addresses removed. Marks you accept without reviewing, and the agents' own unchecked marks, are never learnt from.</p>
           <hr style="border:none;border-top:1px solid var(--border);margin:14px 0" />
         </div>
@@ -514,6 +517,7 @@ Steps:
 <script src="js/spell.js"></script>
 <script src="js/store.js"></script>
 <script src="js/evaluation.js"></script>
+<script src="js/docx.js"></script>
 <script src="vendor/katex/katex.min.js"></script>
 <script src="vendor/katex/auto-render.min.js"></script>
 <script src="js/auth.js"></script>
