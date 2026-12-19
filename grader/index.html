@@ -136,6 +136,7 @@
           <div class="row">
             <button class="btn primary hidden" id="aiMarkAllBtn" type="button" title="Mark every answer that has no up-to-date AI mark">Mark all with AI</button>
             <button class="btn" id="acceptAllBtn" title="Accept every green suggestion that is still pending">Accept all green</button>
+            <button class="btn" id="reportOneBtn" type="button" title="Word report for this student only">Report (Word)</button>
             <button class="btn primary" id="confirmBtn">Confirm script</button>
           </div>
         </div>
@@ -172,7 +173,9 @@
       <div class="row spread">
         <h2>Results</h2>
         <div class="row no-print">
-          <button class="btn small primary" id="reportBtn" title="Word document: every student, every answer, every mark and each processing step">Download full report (Word)</button>
+          <label class="small" for="reportWho">Report for</label>
+          <select id="reportWho" title="The whole class, or one student"><option value="">All students</option></select>
+          <button class="btn small primary" id="reportBtn" title="Word document: every answer, every mark and each processing step">Download report (Word)</button>
           <label class="check small" title="Adds a photo of each page to the report (larger file)"><input type="checkbox" id="reportImages" /> with page photos</label>
           <button class="btn small" id="exportCsvLong">Export marks CSV (per question)</button>
           <button class="btn small" id="exportCsvWide">Export marks CSV (per script)</button>

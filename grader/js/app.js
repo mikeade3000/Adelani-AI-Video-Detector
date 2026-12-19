@@ -1495,6 +1495,7 @@ Keywords:
   }
 
   function renderResults() {
+    fillReportWho();
     renderCopying();
     const qs = rubric.questions;
     const done = reviewable();
@@ -1607,12 +1608,15 @@ Keywords:
   }
 
   /** A complete Word report: settings, summary, every student, every answer and every processing step. */
-  async function buildReport(withImages, onProgress) {
+  async function buildReport(withImages, onProgress, onlyId) {
     const D = window.GraderDocx;
     const course = String(state.settings.course || '').trim();
     const user = SRV.user && SRV.user.name ? SRV.user.name : '';
-    const doc = D.create({ title: 'Marking report' + (course ? ' — ' + course : ''), author: user, footer: '© 2026 Adelani Super Intelligent Agents · Marking report' + (course ? ' · ' + course : '') });
-    const all = state.scripts;
+    const one = onlyId ? state.scripts.find(x => x.id === onlyId) : null;
+    if (onlyId && !one) throw new Error('That student is no longer in this session.');
+    const title = (one ? 'Student report — ' + one.name : 'Marking report') + (course ? ' — ' + course : '');
+    const doc = D.create({ title: title, author: user, footer: '© 2026 Adelani Super Intelligent Agents · ' + (one ? 'Student report · ' + one.name : 'Marking report') + (course ? ' · ' + course : '') });
+    const all = one ? [one] : state.scripts;
     const done = reviewable();
     const conf = done.filter(x => x.status === 'confirmed');
     const totals = new Map(done.map(x => [x.id, scriptTotals(x)]));
@@ -1620,9 +1624,10 @@ Keywords:
     const aiOn = useAIMarking();
     const pairs = done.length > 1 ? copyingPairs() : [];
 
-    doc.title('Marking report' + (course ? ' — ' + course : ''));
+    doc.title(title);
     doc.small('Generated ' + when(Date.now()) + (user ? ' by ' + user : '') + ' · Handwritten Theory Grader · Engine: Adelani Super Intelligent Agents');
-    doc.para([{ text: 'Every mark in this report was suggested by the tool and ', color: 'grey' }, { text: conf.length === done.length && done.length ? 'confirmed by the examiner.' : 'is final only for scripts marked "confirmed".', color: 'grey' }]);
+    if (one) doc.para({ text: one.status === 'confirmed' ? 'The marks in this report were suggested by the tool and confirmed by the examiner.' : 'This script has not been confirmed by the examiner yet: the marks are provisional.', color: 'grey' });
+    else doc.para([{ text: 'Every mark in this report was suggested by the tool and ', color: 'grey' }, { text: conf.length === done.length && done.length ? 'confirmed by the examiner.' : 'is final only for scripts marked "confirmed".', color: 'grey' }]);
 
     // 1. How the marking was set up
     doc.heading('1. How the marking was set up', 1);
@@ -1642,12 +1647,13 @@ Keywords:
       aiOn ? ['Learning from examiners', learning() ? 'On for ' + course + (mem ? ' (' + mem.total + ' decisions remembered: ' + mem.corrected + ' corrections, ' + mem.accepted + ' agreements)' : '') : 'Off'] : null
     ].filter(Boolean));
 
+    if (!one) {
     // 2. Summary
     doc.heading('2. Summary of results', 1);
     const pcts = done.map(x => totals.get(x.id).final / (totals.get(x.id).max || 1));
     const passes = done.filter(x => totals.get(x.id).pass).length;
-    let costAll = 0, callsAll = 0, procAll = 0;
-    all.forEach(x => { if (x.cost) { costAll += x.cost.usd; callsAll += x.cost.calls; } procAll += x.procMs || 0; });
+    let procAll = 0;
+    all.forEach(x => { procAll += x.procMs || 0; });
     let flaggedQ = 0, answeredQ = 0, changedQ = 0, reviewedQ = 0;
     done.forEach(x => rubric.questions.forEach(q => {
       const a = x.answers[q.id];
@@ -1668,7 +1674,6 @@ Keywords:
       ['Answers flagged for checking (amber/red)', answeredQ ? flaggedQ + ' of ' + answeredQ + ' (' + pct(flaggedQ / answeredQ, 0) + ')' : '–'],
       ['Marks changed by the examiner', reviewedQ ? changedQ + ' of ' + reviewedQ + ' reviewed answers (' + pct(changedQ / reviewedQ, 0) + ')' : '–'],
       ['Possible copying', pairs.length ? pairs.length + ' pair(s) of answers (see section 6)' : 'None found'],
-      ['AI cost (estimate)', callsAll ? usd(costAll) + ' in total, ' + callsAll + ' AI calls; ' + usd(costAll / Math.max(1, done.length)) + ' per processed script' : '–'],
       ['Processing time', procAll ? (procAll / 60000).toFixed(1) + ' min in total' : '–']
     ]);
     if (done.length) {
@@ -1722,7 +1727,6 @@ Keywords:
       ['Mean difference per answer', fmt(ag.absSum / ag.n, 2) + ' marks'],
       ['Pass/fail decision agreed', ag.pfAgree + ' of ' + ag.pf + ' (' + pct(ag.pfAgree / ag.pf, 0) + ')'],
       ['Answers checked against the handwriting', String(ag.imgs)],
-      ['AI cost per confirmed script', ag.costs.length ? usd(S.mean(ag.costs)) : '–'],
       ['Processing time per script (median)', ag.procs.length ? S.median(ag.procs).toFixed(1) + ' min' : '–']
     ]);
     doc.small('The suggested mark compared here is the tool\'s first suggestion, before any correction of the text. For a formal evaluation, double-mark a sample of scripts independently and use the Evaluation tab.');
@@ -1739,14 +1743,16 @@ Keywords:
       doc.small('Shared wording is evidence to look into, not proof: model answers, set texts and common phrasing can also produce matches.');
     }
 
-    // 7. Each student
-    doc.heading('7. Student reports', 1);
-    doc.small('One section per student: pages, how they were read and sorted, every answer with its mark and the reasons for it, the examiner\'s decisions and a log of each processing step.');
+    }
+
+    // 7. Each student (2. in a single-student report)
+    doc.heading(one ? '2. Student report' : '7. Student reports', 1);
+    doc.small((one ? 'Pages' : 'One section per student: pages') + ', how they were read and sorted, every answer with its mark and the reasons for it, the examiner\'s decisions and a log of each processing step.');
     for (let i = 0; i < all.length; i++) {
       const x = all[i];
       if (onProgress) onProgress(i, all.length);
       const t = totals.get(x.id);
-      doc.heading('Student: ' + x.name, 2, { pageBreakBefore: true });
+      doc.heading('Student: ' + x.name, 2, { pageBreakBefore: !one });
       const engines = Array.from(new Set(x.pages.map(p => p.ocr && engineName(p.ocr.engine)).filter(Boolean))).join(', ');
       const imgN = t ? rubric.questions.filter(q => x.answers[q.id] && x.answers[q.id].ai && x.answers[q.id].ai.withImages).length : 0;
       doc.fields([
@@ -1759,7 +1765,6 @@ Keywords:
         imgN ? ['Second look at the handwriting', imgN + ' answer(s)'] : null,
         x.timeMs ? ['Examiner\'s review time', mmss(x.timeMs)] : null,
         x.procMs ? ['Processing time', (x.procMs / 60000).toFixed(1) + ' min'] : null,
-        x.cost && x.cost.calls ? ['AI cost (estimate)', usd(x.cost.usd) + ' (' + x.cost.calls + ' calls)'] : null,
         x.learnt ? ['Taught to the agents', x.learnt.count + ' decision(s) on ' + when(x.learnt.at)] : null
       ].filter(Boolean));
 
@@ -1850,15 +1855,27 @@ Keywords:
     return doc.toBytes();
   }
 
-  async function downloadReport() {
+  // Fill the "Report for" list: all students, or one student.
+  function fillReportWho() {
+    const sel = $('reportWho');
+    if (!sel) return;
+    const keep = sel.value;
+    sel.replaceChildren(el('option', { value: '', text: 'All students (' + state.scripts.length + ')' }),
+      ...state.scripts.map(x => el('option', { value: x.id, text: x.name + (x.status === 'confirmed' ? ' ✓' : x.status === 'review' ? '' : ' (not processed)') })));
+    sel.value = state.scripts.some(x => x.id === keep) ? keep : '';
+  }
+
+  async function downloadReport(onlyId) {
     if (!state.scripts.length) { toast('Upload and process scripts first.'); return; }
-    const btns = ['reportBtn', 'reportBtn2'].map($).filter(Boolean);
+    const one = onlyId ? state.scripts.find(x => x.id === onlyId) : null;
+    const btns = ['reportBtn', 'reportBtn2', 'reportOneBtn'].map($).filter(Boolean);
     btns.forEach(b => { b.disabled = true; b.dataset.label = b.textContent; b.textContent = 'Preparing report…'; });
     timerPause();
     try {
-      const bytes = await buildReport(!!($('reportImages') && $('reportImages').checked), (i, n) => btns.forEach(b => { b.textContent = 'Preparing report… ' + (i + 1) + '/' + n; }));
+      const bytes = await buildReport(!!($('reportImages') && $('reportImages').checked), (i, n) => { if (n > 1) btns.forEach(b => { b.textContent = 'Preparing report… ' + (i + 1) + '/' + n; }); }, one ? one.id : null);
       const course = String(state.settings.course || '').replace(/[^0-9A-Za-z]+/g, '');
-      const name = 'Marking-report' + (course ? '-' + course : '') + '-' + new Date().toISOString().slice(0, 10) + '.docx';
+      const who = one ? '-' + (String(one.name).replace(/[^0-9A-Za-z_-]+/g, '') || 'student') : '';
+      const name = (one ? 'Student-report' : 'Marking-report') + (course ? '-' + course : '') + who + '-' + new Date().toISOString().slice(0, 10) + '.docx';
       const url = URL.createObjectURL(new Blob([bytes], { type: window.GraderDocx.MIME }));
       const link = el('a', { href: url, download: name });
       document.body.append(link);
@@ -1870,7 +1887,7 @@ Keywords:
       console.error(e);
       toast('Could not create the report: ' + e.message, 7000);
     } finally {
-      btns.forEach(b => { b.disabled = false; b.textContent = b.dataset.label || 'Download full report (Word)'; });
+      btns.forEach(b => { b.disabled = false; b.textContent = b.dataset.label || 'Download report (Word)'; });
       timerResume();
     }
   }
@@ -2590,8 +2607,10 @@ Keywords:
     $('exportCsvLong').addEventListener('click', () => download('marks-per-question.csv', longCsv(), 'text/csv'));
     $('exportCsvWide').addEventListener('click', () => download('marks-per-script.csv', wideCsv(), 'text/csv'));
     $('exportJson').addEventListener('click', exportSession);
-    $('reportBtn').addEventListener('click', downloadReport);
-    $('reportBtn2').addEventListener('click', downloadReport);
+    $('reportBtn').addEventListener('click', () => downloadReport($('reportWho').value || null));
+    $('reportBtn2').addEventListener('click', () => downloadReport(null));
+    $('reportOneBtn').addEventListener('click', () => { if (state.selectedId) downloadReport(state.selectedId); else toast('Choose a script first.'); });
+    $('reportWho').addEventListener('focus', fillReportWho);
     $('printBtn').addEventListener('click', () => window.print());
     $('newUserForm').addEventListener('submit', createUser);
     $('refreshUsers').addEventListener('click', renderUsers);
