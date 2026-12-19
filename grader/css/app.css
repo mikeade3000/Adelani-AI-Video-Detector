@@ -286,3 +286,12 @@ footer.copyright { max-width: 1400px; margin: 0 auto; padding: 8px 16px 28px; te
 .highlight.math, .q-preview .model { white-space: pre-wrap; }
 .math .katex { font-size: 1.08em; }
 .math .katex-display { margin: .4em 0; overflow-x: auto; overflow-y: hidden; }
+
+/* Performance across the questions (Results) */
+.perf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 10px 0; }
+.perf-box { border: 1px solid var(--border); border-left-width: 4px; border-radius: 8px; padding: 8px 12px; }
+.perf-box.good { border-left-color: var(--green); }
+.perf-box.bad { border-left-color: var(--red); }
+.perf-box h3 { margin: 2px 0 6px; font-size: 15px; }
+.perf-box ul { margin: 0; padding-left: 18px; }
+.perf-box li { margin: 4px 0; }

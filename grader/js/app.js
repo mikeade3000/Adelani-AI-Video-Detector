@@ -1494,8 +1494,93 @@ Keywords:
     btn.textContent = label;
   }
 
+  // ------------------------------------------------------------ performance across questions
+
+  const answered = a => !!(a && a.result && (a.text || '').trim());
+
+  // Rubric points a student largely missed: the agents' criteria scored under half, else missing keywords.
+  function missedPoints(a) {
+    if (a.ai && a.ai.criteria && a.ai.criteria.length) return a.ai.criteria.filter(c => +c.available > 0 && +c.awarded < 0.5 * +c.available).map(c => String(c.point).slice(0, 90));
+    return (a.result.missed || []).map(m => String(m.keywords[0]).slice(0, 60));
+  }
+
+  /** Performance per question part and per main question, over the given (processed) scripts. */
+  function performance(scripts) {
+    scripts = scripts || reviewable();
+    const offered = scripts.length;
+    const minN = offered < 6 ? 1 : 3;
+    const parts = rubric.questions.map(q => {
+      const it = { id: q.id, label: q.label, title: q.title || '', max: q.max, offered, marks: [], misses: {} };
+      scripts.forEach(x => {
+        const a = x.answers[q.id];
+        if (!answered(a)) return;
+        it.marks.push(effective(a));
+        new Set(missedPoints(a)).forEach(k => { it.misses[k] = (it.misses[k] || 0) + 1; });
+      });
+      return it;
+    });
+    // A main question counts as attempted when any of its parts was answered; skipped parts then score 0.
+    const groups = (rubric.groups || []).map(g => {
+      const it = { id: 'Q' + g.number, label: g.label, title: g.ids.map(id => (qById(id) || {}).label).join(' + '), max: g.max, offered, marks: [], misses: {} };
+      scripts.forEach(x => {
+        const as = g.ids.map(id => x.answers[id]);
+        if (!as.some(answered)) return;
+        it.marks.push(as.reduce((t, a) => t + (answered(a) ? effective(a) : 0), 0));
+      });
+      return it;
+    });
+    return { parts: S.questionPerformance(parts, { minN }), groups: S.questionPerformance(groups, { minN }), n: offered };
+  }
+
+  const BAND = { good: ['Good', 'green'], moderate: ['Moderate', 'amber'], difficulty: ['Serious difficulty', 'red'], insufficient: ['Too few answers', 'grey'] };
+  const perfLine = r => r.label + (r.title ? ' — ' + r.title.slice(0, 70) : '') + ': mean ' + pct(r.meanPct, 0) +
+    ' (attempted by ' + r.n + ' of ' + r.offered + ', ' + pct(r.attemptRate, 0) + '; ' + pct(r.halfShare, 0) + ' scored at least half' +
+    (r.zeroShare > 0 ? ', ' + pct(r.zeroShare, 0) + ' scored zero' : '') + ')';
+  const missLine = r => r.misses.length ? 'Most often missed: ' + r.misses.map(m => m.point + ' (' + pct(m.share, 0) + ')').join('; ') : '';
+  const spreadLine = P => !P.best ? '' : 'Mean scores range from ' + pct(P.worst.meanPct, 0) + ' (' + P.worst.label + ') to ' + pct(P.best.meanPct, 0) + ' (' + P.best.label + '), a difference of ' +
+    Math.round(P.spread * 100) + ' percentage points' + (P.considerable ? ' — a considerable difference in performance across the questions.' : P.spread >= 0.2 ? ' (large, but based on few answers, so treat it with caution).' : ' — performance is fairly even across the questions.');
+
+  function renderPerformance() {
+    const out = $('perfOut');
+    if (!out) return;
+    out.innerHTML = '';
+    const done = reviewable();
+    if (!done.length) { out.append(el('p', { class: 'small muted', text: 'Process scripts to see how students performed on each question.' })); return; }
+    const P = performance(done);
+    const level = $('perfLevel') && $('perfLevel').value === 'parts' ? 'parts' : 'groups';
+    const A = level === 'parts' ? P.parts : P.groups;
+    out.append(el('p', null, el('strong', { text: 'Overall: ' }), 'students scored ' + pct(A.overall, 0) + ' of the available marks on the ' + (level === 'parts' ? 'question parts' : 'questions') + ' they attempted (' + P.n + ' script' + (P.n === 1 ? '' : 's') + '). ' + spreadLine(A)));
+    const list = (title, cls, rows, rel, empty) => el('div', { class: 'perf-box ' + cls },
+      el('h3', { text: title }),
+      rows.length ? el('ul', null, rows.map(r => el('li', null, el('strong', { text: pct(r.meanPct, 0) + ' ' }), perfLine(r).replace(/: mean [^ ]+ /, ' '), r.misses.length && cls === 'bad' ? el('div', { class: 'small muted', text: missLine(r) }) : null)))
+        : el('p', { class: 'small' }, empty, rel.length ? el('span', null, ' Relative to the rest: ', rel.map(r => r.label + ' ' + pct(r.meanPct, 0) + ' (' + (r.vsOverall > 0 ? '+' : '') + Math.round(r.vsOverall * 100) + ' points vs overall)').join('; ') + '.') : ''));
+    out.append(el('div', { class: 'perf-grid' },
+      list('Relatively good performance (mean ≥ 60%)', 'good', A.good, A.relGood, 'No question reached a 60% mean.'),
+      list('Serious difficulty (mean below 40%)', 'bad', A.difficulty, A.relPoor, 'No question fell below a 40% mean.')));
+    const t = el('table', { class: 'data' });
+    t.append(el('thead', null, el('tr', null, ['Question', 'Max', 'Attempted', 'Mean %', '', '95% range', '≥ half marks', 'Zero', 'vs overall', 'Band', 'Most often missed'].map((h, i) => el('th', { class: i && i < 9 && i !== 4 ? 'num' : '', text: h })))));
+    t.append(el('tbody', null, A.rows.map(r => {
+      const b = r.n ? BAND[r.band] : ['Not attempted', 'grey'];
+      return el('tr', null,
+        el('td', { title: r.title, text: r.label + (r.title && level === 'parts' ? ' ' + r.title.slice(0, 40) : '') }),
+        el('td', { class: 'num', text: fmtMark(r.max) }),
+        el('td', { class: 'num', text: r.n + ' (' + pct(r.attemptRate, 0) + ')' }),
+        el('td', { class: 'num', text: r.n ? pct(r.meanPct, 0) : '–' }),
+        el('td', { style: 'min-width:80px' }, r.n ? el('div', { class: 'bar' }, el('div', { style: 'width:' + Math.round(r.meanPct * 100) + '%;background:var(--' + (b[1] === 'grey' ? 'muted' : b[1]) + ')' })) : null),
+        el('td', { class: 'num small', text: r.ci ? pct(r.ci[0], 0) + '–' + pct(r.ci[1], 0) : '–' }),
+        el('td', { class: 'num', text: r.n ? pct(r.halfShare, 0) : '–' }),
+        el('td', { class: 'num', text: r.n ? pct(r.zeroShare, 0) : '–' }),
+        el('td', { class: 'num', text: isFinite(r.vsOverall) ? (r.vsOverall > 0 ? '+' : '') + Math.round(r.vsOverall * 100) : '–' }),
+        el('td', null, el('span', { class: 'badge ' + b[1], text: b[0] })),
+        el('td', { class: 'small', text: r.misses.map(m => m.point + ' (' + pct(m.share, 0) + ')').join('; ') }));
+    })));
+    out.append(el('div', { class: 'table-wrap' }, t),
+      el('p', { class: 'small muted', text: 'Mean % is the average mark as a share of the maximum, over the students who attempted the question (final marks after review); for a main question, parts a student skipped count as zero. Good: 60% or more; serious difficulty: below 40%. The 95% range shows how certain each mean is; "vs overall" is the difference in percentage points from the overall mean.' + (P.n < 6 ? ' With fewer than 6 scripts every question is classed; with more, a question needs 3 or more answers.' : ' A question needs 3 or more answers to be classed.') }));
+  }
+
   function renderResults() {
     fillReportWho();
+    renderPerformance();
     renderCopying();
     const qs = rubric.questions;
     const done = reviewable();
@@ -1701,19 +1786,38 @@ Keywords:
     });
     doc.table(resRows, { header: true, widths: [0.05, 0.22, 0.12, 0.07, 0.09, 0.15, 0.3] });
 
-    // 4. Questions
+    // 4. Performance across questions
     if (done.length) {
-      doc.heading('4. Question analysis', 1);
-      const qRows = [['Question', 'Max', 'Answered', 'Mean mark', 'Mean %', 'Changed by examiner', 'Flagged']];
+      doc.heading('4. Performance across the questions', 1);
+      const P = performance(done);
+      const perfSection = (A, what) => {
+        doc.para([{ text: 'Overall: ', bold: true }, 'students scored ' + pct(A.overall, 0) + ' of the available marks on the ' + what + ' they attempted. ' + spreadLine(A)]);
+        doc.para({ text: 'Relatively good performance (mean 60% or more)', bold: true, color: 'green' }, { keepNext: true, spaceAfter: 20 });
+        if (A.good.length) doc.bullets(A.good.map(perfLine));
+        else doc.para('No ' + what.replace(/s$/, '') + ' reached a 60% mean.' + (A.relGood.length ? ' Relative to the rest: ' + A.relGood.map(r => r.label + ' ' + pct(r.meanPct, 0) + ' (+' + Math.round(r.vsOverall * 100) + ' points vs overall)').join('; ') + '.' : ''));
+        doc.para({ text: 'Serious difficulty (mean below 40%)', bold: true, color: 'red' }, { keepNext: true, spaceAfter: 20 });
+        if (A.difficulty.length) doc.bullets(A.difficulty.map(r => perfLine(r) + (r.misses.length ? '. ' + missLine(r) : '')));
+        else doc.para('No ' + what.replace(/s$/, '') + ' fell below a 40% mean.' + (A.relPoor.length ? ' Relative to the rest: ' + A.relPoor.map(r => r.label + ' ' + pct(r.meanPct, 0) + ' (' + Math.round(r.vsOverall * 100) + ' points vs overall)').join('; ') + '.' : ''));
+        if (A.moderate.length) doc.para([{ text: 'Moderate (40–59%): ', bold: true }, A.moderate.map(r => r.label + ' ' + pct(r.meanPct, 0)).join(', ')]);
+        doc.table([['Question', 'Max', 'Attempted', 'Mean %', '95% range', '≥ half', 'Zero', 'vs overall', 'Band']].concat(A.rows.map(r => {
+          const b = r.n ? BAND[r.band] : ['Not attempted', 'grey'];
+          return [r.label + (r.title && what === 'question parts' ? ' ' + r.title.slice(0, 45) : ''), fmtMark(r.max), r.n + ' (' + pct(r.attemptRate, 0) + ')',
+            { text: r.n ? pct(r.meanPct, 0) : '–', bold: true }, r.ci ? pct(r.ci[0], 0) + '–' + pct(r.ci[1], 0) : '–', r.n ? pct(r.halfShare, 0) : '–', r.n ? pct(r.zeroShare, 0) : '–',
+            isFinite(r.vsOverall) ? (r.vsOverall > 0 ? '+' : '') + Math.round(r.vsOverall * 100) : '–', { text: b[0], color: b[1], bold: true }];
+        })), { header: true, widths: what === 'question parts' ? [0.3, 0.06, 0.12, 0.08, 0.12, 0.08, 0.07, 0.08, 0.09] : [0.2, 0.08, 0.14, 0.1, 0.14, 0.1, 0.08, 0.1, 0.06] });
+      };
+      doc.heading('4.1 By main question', 2);
+      perfSection(P.groups, 'questions');
+      doc.heading('4.2 By question part', 2);
+      perfSection(P.parts, 'question parts');
+      doc.small('Mean % is the average final mark as a share of the maximum, over the students who attempted it. For a main question, parts a student skipped count as zero. The 95% range shows how certain each mean is; "vs overall" is the difference in percentage points from the overall mean.' + (done.length < 6 ? ' With fewer than 6 scripts every question is classed.' : ' A question needs 3 or more answers to be classed.'));
+      doc.heading('4.3 Examiner checks by question', 2);
+      const qRows = [['Question', 'Answered', 'Changed by examiner', 'Flagged for checking']];
       rubric.questions.forEach(q => {
-        const as = done.map(x => x.answers[q.id]).filter(a => a && a.result && (a.text || '').trim());
-        const marks = as.map(effective);
-        const ch = as.filter(a => a.status !== 'pending' && Math.abs(effective(a) - a.originalSuggested) > 1e-9).length;
-        const fl = as.filter(a => a.result.confidence !== 'green').length;
-        qRows.push([q.label + (q.title ? ' ' + q.title.slice(0, 50) : ''), fmtMark(q.max), as.length + ' / ' + done.length,
-          as.length ? fmt(S.mean(marks), 2) : '–', as.length ? pct(S.mean(marks) / q.max, 0) : '–', String(ch), String(fl)]);
+        const as = done.map(x => x.answers[q.id]).filter(answered);
+        qRows.push([q.label, as.length + ' / ' + done.length, String(as.filter(a => a.status !== 'pending' && Math.abs(effective(a) - a.originalSuggested) > 1e-9).length), String(as.filter(a => a.result.confidence !== 'green').length)]);
       });
-      doc.table(qRows, { header: true, widths: [0.34, 0.07, 0.11, 0.11, 0.09, 0.16, 0.12] });
+      doc.table(qRows, { header: true, widths: [0.3, 0.2, 0.25, 0.25] });
     }
 
     // 5. Agreement
@@ -1808,6 +1912,17 @@ Keywords:
         })), { header: true, widths: [0.14, 0.08, 0.13, 0.1, 0.33, 0.22] });
         const missing = rubric.questions.filter(q => !answeredQs.includes(q)).map(q => q.label);
         if (missing.length) doc.small('No answer found for: ' + missing.join(', ') + '.');
+        if (answeredQs.length) {
+          const cls = performance(done).parts.rows;
+          const desc = q => { const a = x.answers[q.id], c = cls.find(r => r.id === q.id); return q.label + ' ' + pct(effective(a) / q.max, 0) + (c && c.n > 1 ? ' (class mean ' + pct(c.meanPct, 0) + ')' : ''); };
+          const strong = answeredQs.filter(q => effective(x.answers[q.id]) / q.max >= 0.6 - 1e-9);
+          const weak = answeredQs.filter(q => effective(x.answers[q.id]) / q.max < 0.4 - 1e-9);
+          doc.heading('Strengths and difficulties', 3);
+          doc.para([{ text: 'Good performance (60% or more): ', bold: true, color: 'green' }, strong.length ? strong.map(desc).join('; ') : 'none']);
+          doc.para([{ text: 'Serious difficulty (below 40%): ', bold: true, color: 'red' }, weak.length ? weak.map(desc).join('; ') : 'none']);
+          const mid = answeredQs.filter(q => !strong.includes(q) && !weak.includes(q));
+          if (mid.length) doc.para([{ text: 'Moderate (40–59%): ', bold: true }, mid.map(desc).join('; ')]);
+        }
 
         for (const q of answeredQs) {
           const a = x.answers[q.id], r = a.result;
@@ -2611,6 +2726,7 @@ Keywords:
     $('reportBtn2').addEventListener('click', () => downloadReport(null));
     $('reportOneBtn').addEventListener('click', () => { if (state.selectedId) downloadReport(state.selectedId); else toast('Choose a script first.'); });
     $('reportWho').addEventListener('focus', fillReportWho);
+    $('perfLevel').addEventListener('change', renderPerformance);
     $('printBtn').addEventListener('click', () => window.print());
     $('newUserForm').addEventListener('submit', createUser);
     $('refreshUsers').addEventListener('click', renderUsers);

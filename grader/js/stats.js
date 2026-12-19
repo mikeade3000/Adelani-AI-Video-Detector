@@ -316,6 +316,64 @@
     });
   }
 
+  /**
+   * Performance across examination questions.
+   * items: [{ id, label, title, max, offered, marks: [awarded marks of students who attempted],
+   *           misses: { 'rubric point': count } }]
+   * opts: { good: 0.6, poor: 0.4, minN: 3, relGap: 0.1 }
+   * Each row gets n, attempt rate, mean % (with a 95% confidence interval), the share who scored at
+   * least half and the share who scored zero, the difference from the overall mean and a band:
+   * 'good' (mean ≥ good), 'difficulty' (mean < poor), 'moderate', or 'insufficient' (n < minN).
+   * The spread is "considerable" when the best and the weakest question differ by at least 20
+   * percentage points and their confidence intervals do not overlap.
+   */
+  function questionPerformance(items, opts) {
+    opts = opts || {};
+    var good = opts.good === undefined ? 0.6 : opts.good, poor = opts.poor === undefined ? 0.4 : opts.poor;
+    var minN = opts.minN === undefined ? 3 : opts.minN, relGap = opts.relGap === undefined ? 0.1 : opts.relGap;
+    var allMarks = 0, allMax = 0;
+    var rows = (items || []).map(function (it) {
+      var max = +it.max || 0;
+      var marks = (it.marks || []).map(Number).filter(isFinite);
+      var p = max > 0 ? marks.map(function (m) { return Math.max(0, Math.min(1, m / max)); }) : [];
+      var n = p.length;
+      allMarks += sum(marks); allMax += n * max;
+      var m = n ? mean(p) : NaN;
+      var half = n > 1 ? 1.96 * sd(p) / Math.sqrt(n) : NaN;
+      var misses = Object.keys(it.misses || {}).map(function (k) { return { point: k, n: it.misses[k], share: n ? it.misses[k] / n : 0 }; })
+        .sort(function (a, b) { return b.n - a.n || (a.point < b.point ? -1 : 1); }).slice(0, 3);
+      return {
+        id: it.id, label: it.label, title: it.title || '', max: max, n: n, offered: it.offered || 0,
+        attemptRate: it.offered ? n / it.offered : NaN, meanMark: n ? mean(marks) : NaN, meanPct: m,
+        ci: isFinite(half) ? [Math.max(0, m - half), Math.min(1, m + half)] : null,
+        halfShare: n ? p.filter(function (x) { return x >= 0.5 - 1e-9; }).length / n : NaN,
+        zeroShare: n ? p.filter(function (x) { return x <= 1e-9; }).length / n : NaN,
+        misses: misses,
+        band: n < Math.max(1, minN) ? 'insufficient' : m >= good - 1e-9 ? 'good' : m < poor - 1e-9 ? 'difficulty' : 'moderate'
+      };
+    });
+    var overall = allMax ? allMarks / allMax : NaN;
+    rows.forEach(function (r) { r.vsOverall = isFinite(r.meanPct) && isFinite(overall) ? r.meanPct - overall : NaN; });
+    var judged = rows.filter(function (r) { return r.band !== 'insufficient'; });
+    var byMean = judged.slice().sort(function (a, b) { return b.meanPct - a.meanPct; });
+    var best = byMean[0] || null, worst = byMean[byMean.length - 1] || null;
+    var spread = best && worst ? best.meanPct - worst.meanPct : NaN;
+    var separated = !!(best && worst && best !== worst && best.ci && worst.ci && best.ci[0] > worst.ci[1]);
+    var goodRows = byMean.filter(function (r) { return r.band === 'good'; });
+    var poorRows = byMean.filter(function (r) { return r.band === 'difficulty'; }).reverse();
+    // When nothing crosses the fixed lines, name what stands out relative to the rest.
+    var relGood = goodRows.length ? [] : byMean.filter(function (r) { return r.band !== 'difficulty' && r.vsOverall >= relGap - 1e-9; });
+    var relPoor = poorRows.length ? [] : byMean.filter(function (r) { return r.band !== 'good' && r.vsOverall <= -relGap + 1e-9; }).reverse();
+    return {
+      rows: rows, overall: overall, best: best, worst: worst, spread: spread,
+      considerable: isFinite(spread) && spread >= 0.2 - 1e-9 && (separated || judged.every(function (r) { return !r.ci; })),
+      separated: separated, good: goodRows, difficulty: poorRows, relGood: relGood, relPoor: relPoor,
+      moderate: byMean.filter(function (r) { return r.band === 'moderate'; }),
+      insufficient: rows.filter(function (r) { return r.band === 'insufficient'; }),
+      thresholds: { good: good, poor: poor, minN: minN, relGap: relGap }
+    };
+  }
+
   var api = {
     sum: sum, mean: mean, variance: variance, sd: sd, median: median, quantile: quantile,
     mae: mae, rmse: rmse, blandAltman: blandAltman, smd: smd, qwk: qwk, icc21: icc21,
@@ -323,7 +381,7 @@
     erfc: erfc, normalCdf: normalCdf, chi2p1: chi2p1, ibeta: ibeta, betaInv: betaInv,
     clopperPearson: clopperPearson, confusion: confusion, classificationIndices: classificationIndices,
     cohenKappa: cohenKappa, wilcoxon: wilcoxon, clusterBootstrap: clusterBootstrap,
-    editDistance: editDistance, errorRates: errorRates, errorBands: errorBands
+    editDistance: editDistance, errorRates: errorRates, errorBands: errorBands, questionPerformance: questionPerformance
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GraderStats = api;

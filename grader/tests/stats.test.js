@@ -85,3 +85,38 @@ test('error bands', () => {
   assert.deepStrictEqual(b.map(x => x.n), [1, 2, 1, 1]);
   close(b[3].cumPct, 100);
 });
+
+test('performance across questions: bands, confidence ranges, spread and missed points', () => {
+  const P = S.questionPerformance([
+    { id: 'a', label: 'Q1a', max: 10, offered: 6, marks: [9, 8, 10, 7, 9], misses: {} },
+    { id: 'b', label: 'Q1b', max: 10, offered: 6, marks: [1, 2, 0, 3, 2], misses: { 'base case': 4, 'example': 1 } },
+    { id: 'c', label: 'Q2', max: 4, offered: 6, marks: [2, 2.5, 2], misses: {} },
+    { id: 'd', label: 'Q3', max: 4, offered: 6, marks: [4], misses: {} }
+  ]);
+  const r = Object.fromEntries(P.rows.map(x => [x.id, x]));
+  close(r.a.meanPct, 0.86); assert.strictEqual(r.a.band, 'good');
+  close(r.b.meanPct, 0.16); assert.strictEqual(r.b.band, 'difficulty');
+  close(r.b.zeroShare, 0.2); close(r.b.halfShare, 0);
+  assert.deepStrictEqual(r.b.misses.map(m => m.point), ['base case', 'example']); close(r.b.misses[0].share, 0.8);
+  assert.strictEqual(r.c.band, 'moderate');
+  assert.strictEqual(r.d.band, 'insufficient', 'one answer is too few to judge');
+  close(r.a.attemptRate, 5 / 6);
+  assert.ok(r.a.ci[0] > r.b.ci[1]);
+  assert.strictEqual(P.best.id, 'a'); assert.strictEqual(P.worst.id, 'b');
+  close(P.spread, 0.70); assert.ok(P.considerable);
+  close(P.overall, (43 + 8 + 6.5 + 4) / (50 + 50 + 12 + 4));
+  assert.deepStrictEqual(P.good.map(x => x.id), ['a']);
+  assert.deepStrictEqual(P.difficulty.map(x => x.id), ['b']);
+});
+
+test('performance: relative strengths are named when nothing crosses the fixed lines; even scores are not considerable', () => {
+  const P = S.questionPerformance([
+    { id: 'a', label: 'Q1', max: 10, offered: 4, marks: [5.8, 6.0, 5.9, 5.9] },
+    { id: 'b', label: 'Q2', max: 10, offered: 4, marks: [4.0, 4.1, 4.0, 3.9] },
+    { id: 'c', label: 'Q3', max: 10, offered: 4, marks: [5.5, 5.5, 5.5, 5.5] }
+  ]);
+  assert.strictEqual(P.good.length, 0); assert.strictEqual(P.difficulty.length, 0);
+  assert.deepStrictEqual(P.relPoor.map(x => x.id), ['b']);
+  assert.ok(!P.considerable);
+  assert.strictEqual(S.questionPerformance([]).best, null);
+});
