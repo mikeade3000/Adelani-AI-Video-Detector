@@ -169,7 +169,9 @@ Keywords:
   function save() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
-      if (!ST.saveState(state)) toast('Could not save to browser storage — export the session to keep your work.');
+      Promise.resolve(ST.saveState(state)).then(ok => {
+        if (!ok) toast('Could not save on this device: the browser\'s storage is full or blocked. Use Results → Save session (.json) to keep your work.', 8000);
+      });
     }, 300);
   }
 

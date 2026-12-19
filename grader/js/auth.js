@@ -25,9 +25,15 @@
   var Server = window.GraderServer = { enabled: false, user: null, ai: null, usage: null, api: api };
 
   function startApp() {
-    var s = document.createElement('script');
-    s.src = 'js/app.js';
-    document.body.appendChild(s);
+    var go = function () {
+      var s = document.createElement('script');
+      s.src = 'js/app.js';
+      document.body.appendChild(s);
+    };
+    // The saved session lives in IndexedDB (asynchronous): read it first.
+    var st = window.GraderStore;
+    var p = st && st.preload ? st.preload() : null;
+    if (p && p.then) p.then(go, go); else go();
   }
 
   // Introduction video beside the sign-in form: loads only on this screen and
