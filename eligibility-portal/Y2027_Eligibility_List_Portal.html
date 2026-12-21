@@ -243,6 +243,23 @@
   .rs-score{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-top:14px;}
   .rs-score div{border:1px solid var(--paper-line);border-radius:6px;padding:10px;text-align:center;} .rs-score b{display:block;font-size:24px;color:var(--navy);}
   .rs-remark{margin-top:14px;text-align:center;font-size:20px;font-weight:700;padding:10px;border-radius:6px;}
+  .omx-badge{display:inline-block;margin-left:6px;background:#C0392B;color:#fff;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700;vertical-align:1px;}
+  .omx-badge[hidden]{display:none;}
+  .omx-alert{display:flex;gap:14px;background:#FFF4E5;border:2px solid #E0A33A;border-radius:8px;padding:14px 16px;margin:10px 0 14px;color:#5C3B00;font-size:14px;}
+  .omx-alert-ic{font-size:30px;line-height:1;}
+  .omx-alert-list{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;} .omx-alert-list a{color:#7A4A00;font-weight:700;font-size:13px;}
+  .omx-issue{border:1px solid var(--paper-line);border-radius:8px;padding:12px 14px;margin-bottom:10px;background:#fff;transition:box-shadow .3s;}
+  .omx-issue.sev-error{border-color:#E5A39C;background:#FFF8F7;} .omx-issue.sev-warn{border-color:#EBCB8B;background:#FFFCF5;}
+  .omx-issue.omx-hl{box-shadow:0 0 0 3px #E0A33A;}
+  .omx-issue-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap;} .omx-issue p{margin:6px 0 8px;font-size:13.5px;}
+  .omx-no{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:var(--navy);color:#fff;font-weight:700;font-size:13px;}
+  .omx-count{margin-left:auto;font-size:12.5px;color:var(--slate);font-weight:700;}
+  .omx-issue .btn{font-size:12px;padding:5px 11px;} .omx-issue-rows{margin-top:8px;max-height:320px;overflow:auto;}
+  #omx-checks{background:#F1F8F3;border:1px solid #BFDCC8;border-radius:8px;padding:10px 16px;margin:6px 0 14px;font-size:13px;} #omx-checks h4{margin:4px 0 6px;color:#1E6B3A;} #omx-checks ul{margin:0;padding-left:18px;}
+  .omx-sum{margin:6px 0 12px;} .omx-sum h4,#omx-report h4,#omx-award h4{margin:12px 0 6px;color:var(--navy);} .omx-sum tr.tot td{background:#F3F5F8;}
+  #omx-table tr.omx-flag td{background:#FFFBF0;} .omx-chip{display:inline-block;background:#FCEBD2;color:#7A4A00;border-radius:10px;padding:1px 7px;font-size:11px;font-weight:700;text-decoration:none;white-space:nowrap;}
+  .omx-of{color:var(--slate);font-size:10.5px;} .omx-rules{background:#F3F5F8;border-radius:8px;padding:10px 14px;font-size:13px;margin:6px 0 12px;}
+  #omx-filters select,#omx-filters input[type=text]{width:auto;}
   .slip-allbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:#FBF7EE;border:1px solid var(--gold);border-radius:6px;padding:12px 14px;margin-top:6px;}
   .slip-allbar b{color:var(--navy);font-size:14px;}
   .mda-group-head .tools .btn-print{background:var(--gold);color:#2A1D00;border:none;}
@@ -274,6 +291,7 @@
     <button class="tabbtn" data-tab="verify" id="tab-verify" hidden>Verify &amp; Print Slips</button>
     <button class="tabbtn" data-tab="mdalinks" id="tab-mdalinks" hidden>MDA Print Links</button>
     <button class="tabbtn" data-tab="results" id="tab-results" hidden>Results</button>
+    <button class="tabbtn" data-tab="omnibus" id="tab-omnibus" hidden>Omnibus Master <span class="omx-badge" id="omx-badge" hidden></span></button>
     <button class="tabbtn" data-tab="reports" id="tab-reports" hidden>Reports</button>
     <button class="tabbtn" data-tab="admin" id="tab-admin" hidden>Admin Dashboard</button>
   </nav>
@@ -793,6 +811,46 @@
       </div>
       <div id="rs-msg" class="msgbox"></div>
       <div id="rs-body"></div>
+    </div>
+  </section>
+
+  <!-- =================== OMNIBUS MASTER (results workbook) =================== -->
+  <section class="panel" id="panel-omnibus">
+    <div class="card">
+      <div class="staging-toolbar">
+        <h2 style="margin:0"><span class="idx">📚</span>Omnibus Master — Y2027 Results</h2>
+        <div class="btnbar" style="margin:0">
+          <button class="btn btn-ghost" id="omx-refresh">Refresh</button>
+          <button class="btn btn-primary" id="omx-upload-btn" hidden>Upload Omnibus Master (.xlsx)</button>
+          <input type="file" id="omx-file" accept=".xlsx,.xls" style="display:none;">
+        </div>
+      </div>
+      <p class="hint">The Commission's results workbook (Y2027 Promotion Omnibus Master), shown exactly as uploaded. Each upload is checked automatically; any data issue is listed below and marked ⚠ on the officers it affects, so it can be corrected in the workbook and uploaded again if necessary.</p>
+      <div id="omx-msg" class="msgbox"></div>
+      <div id="omx-body" hidden>
+        <p class="hint" id="omx-meta" style="margin-top:0;"></p>
+        <div id="omx-alert"></div>
+        <div class="btnbar" style="margin:0 0 8px;"><button class="btn btn-ghost" id="omx-issues-download">Download issues (.xlsx)</button></div>
+        <div id="omx-issues"></div>
+        <div id="omx-checks"></div>
+        <div class="kpi-row" id="omx-kpis"></div>
+        <div class="omx-rules"><b>Pass marks used in the workbook:</b> GL 06–10: CBT (60) + SPADEV (40), Recommended at 50% · GL 12–13: CBT (30) + Written (30) + SPADEV (20) + Oral (20), Recommended at 55% with Oral at least 10/20 · GL 14–16: the same scores, Recommended at 60% with Oral at least 10/20.</div>
+        <div id="omx-summary"></div>
+        <h3 style="margin:16px 0 8px;color:var(--navy);font-family:var(--serif);">Officers</h3>
+        <div id="omx-filters" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:4px 0 10px;">
+          <select id="omx-mda" style="max-width:320px;"><option value="">All MDAs</option></select>
+          <select id="omx-status"><option value="">All outcomes</option></select>
+          <select id="omx-band"><option value="">All grade levels</option><option value="06-10">GL 06 – 10</option><option value="12-16">GL 12 – 16</option></select>
+          <select id="omx-month"><option value="">January and July</option><option>January</option><option>July</option></select>
+          <input type="text" id="omx-search" placeholder="Find: SEAP No, name, Oracle or File No" style="width:260px;">
+          <label style="font-size:13px;display:flex;gap:6px;align-items:center;"><input type="checkbox" id="omx-flagged"> Only officers with data issues</label>
+          <button class="btn btn-gold" id="omx-download">Download list (.xlsx)</button>
+        </div>
+        <div class="tablewrap"><table id="omx-table"><thead><tr><th>#</th><th>SEAP No</th><th>Name</th><th>MDA</th><th>GL</th><th>List</th><th>CBT</th><th>Written</th><th>SPADEV</th><th>Oral</th><th>%</th><th>Outcome</th><th>Criteria failed / missing</th><th>Issues</th></tr></thead><tbody></tbody></table></div>
+        <p class="hint" id="omx-count" style="margin-top:6px;"></p>
+        <details style="margin-top:14px;"><summary style="cursor:pointer;font-weight:700;color:var(--navy);">Report (as in the workbook)</summary><div id="omx-report"></div></details>
+        <details style="margin-top:10px;"><summary style="cursor:pointer;font-weight:700;color:var(--navy);">SEAP Excellence Award (as in the workbook)</summary><div id="omx-award"></div></details>
+      </div>
     </div>
   </section>
 
@@ -1397,6 +1455,7 @@ document.getElementById('tabbar').addEventListener('click', e=>{
   if (btn.dataset.tab==='verify') initVerifyPanel();
   if (btn.dataset.tab==='mdalinks') loadMdaLinks();
   if (btn.dataset.tab==='results') loadResults();
+  if (btn.dataset.tab==='omnibus') loadOmnibus();
 });
 
 /* =========================================================================
@@ -1410,6 +1469,8 @@ function updateAuthUI(){
   document.getElementById('tab-review').hidden = !loggedIn || examOnly;
   document.getElementById('tab-verify').hidden = !loggedIn || examOnly;
   document.getElementById('tab-results').hidden = !(loggedIn && (admin || examOnly));
+  document.getElementById('tab-omnibus').hidden = !omxCanView();
+  if (omxCanView()) omxStatus(); else omxBadge(0);
   document.getElementById('tab-result').hidden = loggedIn;
   document.getElementById('tab-reports').hidden = !(loggedIn && admin);
   document.getElementById('tab-mdalinks').hidden = !(loggedIn && admin);
@@ -3367,6 +3428,311 @@ function printMyResult(){
 }
 document.getElementById('rs-view').addEventListener('click', viewMyResult);
 document.getElementById('rs-email').addEventListener('keydown', e => { if (e.key === 'Enter') viewMyResult(); });
+
+/* =========================================================================
+   OMNIBUS MASTER
+   The Commission's results workbook (Y2027 Promotion Omnibus Master). An
+   administrator uploads it; the page reads every sheet, checks the data and
+   stores the officers, the workbook's own Report and Excellence Award, and
+   the list of data issues found. The data is shown exactly as uploaded; the
+   issues are flagged (tab badge, banner, per-officer marks) so they can be
+   corrected in the workbook and uploaded again if necessary.
+   ========================================================================= */
+const OMX = { meta:null, rows:[], open:{} };
+const OMX_MAX_SHOW = 300;
+const OMX_LABEL = { 'Successful':'Recommended', 'Not Successful':'Not Recommended', 'Absent & Not Eligible':'Absent / Not Eligible', 'Awaiting Results':'Awaiting Results' };
+const OMX_ORDER = ['Successful','Not Successful','Absent & Not Eligible','Awaiting Results'];
+const omxLabel = st => OMX_LABEL[st] || st || 'Not in any January/July list';
+const omxText = v => v === null || v === undefined ? '' : String(v).trim();
+const omxNum = v => { if (typeof v === 'number' && isFinite(v)) return v; const s = omxText(v); return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null; };
+const OMX_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function omxDate(v){
+  if (typeof v === 'number' && v > 20000){ const d = new Date(Date.UTC(1899,11,30) + v*86400000); return `${d.getUTCDate()}-${OMX_MON[d.getUTCMonth()]}-${String(d.getUTCFullYear()).slice(2)}`; }
+  if (v instanceof Date && !isNaN(v)) return `${v.getDate()}-${OMX_MON[v.getMonth()]}-${String(v.getFullYear()).slice(2)}`;
+  return omxText(v);
+}
+const omxMonth = v => { const t = omxDate(v); const m = /-(Jan|Jul)-|^(\d{4})-(01|07)-/i.exec(t); return !m ? '' : (/jan|01/i.test(m[1] || m[3]) ? 'January' : 'July'); };
+const OMX_EMAIL = /^[^\s@,;/]+@[^\s@,;/]+\.[^\s@,;/]+$/;
+function omxSheet(wb, re){ const name = wb.SheetNames.find(n => re.test(n.trim())); return name ? { name, grid: XLSX.utils.sheet_to_json(wb.Sheets[name], {header:1, defval:'', raw:true}) } : null; }
+// A table under its "S/N" heading row: numbered rows only (titles, blanks and TOTAL lines are skipped).
+function omxTable(sh){
+  if (!sh) return null;
+  const h = sh.grid.findIndex((r,i) => i < 15 && /^s\s*\/?\s*n$/i.test(omxText(r[0])));
+  if (h < 0) return { name:sh.name, header:[], rows:[] };
+  const header = sh.grid[h].map(omxText), rows = [];
+  sh.grid.slice(h+1).forEach((r,i) => { if (!/^\d+$/.test(omxText(r[0]))) return; const o = { _r: h+2+i }; header.forEach((k,j) => { if (k) o[k] = r[j]; }); rows.push(o); });
+  return { name:sh.name, header, rows };
+}
+const omxGet = (t, o, re) => { const k = t.header.find(x => re.test(x)); return k === undefined ? '' : o[k]; };
+// Headed sections of a free-form sheet (the Report, the Excellence Award): "1. TITLE" lines and the rows under each.
+function omxSections(sh){
+  if (!sh) return null;
+  const out = { intro:[], sections:[] }; let cur = null;
+  sh.grid.forEach((r,i) => {
+    const cells = r.map(omxText); while (cells.length && cells[cells.length-1] === '') cells.pop();
+    if (!cells.length) return;
+    const m = /^(\d+)\.\s+(.+)$/.exec(cells[0]);
+    if (m && cells.length === 1){ cur = { no:Number(m[1]), title:cells[0], rows:[] }; out.sections.push(cur); return; }
+    if (cur) cur.rows.push(cells); else if (i > 0 || cells.length === 1) out.intro.push(cells.join(' '));
+  });
+  return out;
+}
+const OMX_FIELDS = { n:/FULL NAME/i, f:/CSC FILE/i, o:/ORACLE/i, m:/^MDA$/i, s:/ELIGIBILITY NUMBER|SEAP NUMBER/i, p1:/POST OF FIRST/i, g1:/GRADE LEVEL \(FIRST/i, d1:/DATE OF FIRST/i,
+  dc:/DATE OF CONFIRMATION/i, pp:/^PRESENT POST/i, gp:/GRADE LEVEL \(PRESENT/i, dp:/DATE OF PRESENT/i, pr:/^PROMOTION POST/i, gr:/GRADE LEVEL \(PROMOTION/i, nd:/NOTIONAL/i, fd:/FINANCIAL/i,
+  cbt:/^CBT/i, wr:/^WRITTEN/i, sp:/^SPADEV/i, or:/^ORAL/i, ag:/^AGGREGATE/i, pc:/^PERCENTAGE/i, cf:/CRITERIA/i, em:/EMAIL/i, dis:/DISABILITY/i, rk:/^REMARKS/i };
+const OMX_DATES = ['d1','dc','dp','nd','fd'];
+function omxRecord(t, o){
+  const r = {};
+  for (const [k, re] of Object.entries(OMX_FIELDS)){ const v = omxGet(t, o, re); r[k] = OMX_DATES.includes(k) ? omxDate(v) : (typeof v === 'number' ? v : omxText(v)); }
+  r.gl = parseInt(r.gp, 10) || null; r.band = r.gl && r.gl <= 10 ? '06-10' : '12-16';
+  return r;
+}
+// Reads the workbook and checks it. Returns the officers and the summary (with issues) to store.
+function omxAnalyse(wb, fileName){
+  const combinedSh = omxSheet(wb, /^omnibus$/i), lowSh = omxSheet(wb, /omnibus.*6\s*-\s*10/i), highSh = omxSheet(wb, /omnibus.*12\s*-\s*16/i);
+  const combined = omxTable(combinedSh), low = omxTable(lowSh), high = omxTable(highSh);
+  let rows;
+  if (combined && combined.rows.length) rows = combined.rows.map(o => omxRecord(combined, o));
+  else if ((low && low.rows.length) || (high && high.rows.length)) rows = [low, high].filter(Boolean).flatMap(t => t.rows.map(o => omxRecord(t, o)));
+  else throw new Error('This workbook has no "Omnibus" sheet with an S/N heading row.');
+  const perGl = {};
+  [low, high].filter(Boolean).forEach(t => t.rows.forEach(o => { const r = omxRecord(t, o); perGl[r.s] = r; }));
+  // January/July lists give each officer's outcome
+  const lists = wb.SheetNames.map(n => ({ n, m: /^(January|July)\s*-\s*(.+)$/i.exec(n.trim()) })).filter(x => x.m);
+  const inList = {}, swapped = [], reasonEmails = [];
+  lists.forEach(({ n, m }) => {
+    const t = omxTable(omxSheet(wb, new RegExp('^' + n.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$')));
+    const ppKey = t.header.find(k => /^PRESENT POST/i.test(k));
+    if (ppKey && t.rows.length && t.rows.filter(o => /^\d{1,2}$/.test(omxText(o[ppKey]))).length > t.rows.length / 2) swapped.push(n.trim());
+    t.rows.forEach(o => {
+      const seap = omxText(omxGet(t, o, /SEAP|ELIGIBILITY/i)), reason = omxText(omxGet(t, o, /REASON|REMARK/i));
+      (inList[seap] = inList[seap] || []).push({ mo: m[1][0].toUpperCase() + m[1].slice(1).toLowerCase(), st: m[2].trim(), rs: reason, sheet: n.trim() });
+      if (reason.includes('@')) reasonEmails.push({ s: seap, n: omxText(omxGet(t, o, /FULL NAME/i)), m: omxText(omxGet(t, o, /^MDA$/i)), d: `${n.trim()}: "${reason.slice(0, 80)}" in the Reason column` });
+    });
+  });
+  const absent = omxTable(omxSheet(wb, /^absent$/i)), absentBy = {};
+  if (absent) absent.rows.forEach(o => { absentBy[omxText(omxGet(absent, o, /SEAP|ELIGIBILITY/i))] = { cat: omxText(omxGet(absent, o, /ABSENCE CATEGORY/i)), rs: omxText(omxGet(absent, o, /REASON/i)) }; });
+  rows.forEach(r => { const l = (inList[r.s] || [])[0]; r.st = l ? l.st : ''; r.mo = l ? l.mo : ''; r.ls = l ? l.rs : ''; if (absentBy[r.s]) r.ab = absentBy[r.s].cat; r.fl = []; });
+  const report = omxSections(omxSheet(wb, /^report$/i)), award = omxSections(omxSheet(wb, /excellence/i));
+  // ---------- checks ----------
+  const issues = [], checks = [], bySeap = {}; rows.forEach(r => { bySeap[r.s] = r; });
+  const who = r => ({ s: r.s, n: r.n, m: r.m });
+  const add = (sev, title, text, list, extra) => { issues.push({ no: issues.length + 1, sev, title, text, count: list.length, rows: list.slice(0, 2500), ...(extra || {}) }); list.forEach(x => { const r = bySeap[x.s]; if (r && !r.fl.includes(issues.length) && !(extra && extra.noFlag)) r.fl.push(issues.length); }); };
+  const passed = (title, text) => checks.push({ title, text });
+  // 1. scores
+  const scoreRows = [];
+  rows.forEach(r => {
+    const p = omxNum(r.pc), ag = omxNum(r.ag), parts = (r.band === '06-10' ? [r.cbt, r.sp] : [r.cbt, r.wr, r.sp, r.or]).map(omxNum), why = [];
+    if (p !== null && (p > 100 || p < 0)) why.push(`percentage ${p}% is outside 0–100`);
+    if (ag !== null && !parts.includes(null) && Math.abs(parts.reduce((a,b) => a+b, 0) - ag) > 0.02) why.push(`aggregate ${ag} ≠ sum of its scores (${Math.round(parts.reduce((a,b) => a+b, 0)*1000)/1000})`);
+    const g = perGl[r.s];
+    if (combined && combined.rows.length && g){ ['ag','pc'].forEach(k => { if (omxNum(g[k]) !== null && omxNum(r[k]) !== null && Math.abs(omxNum(g[k]) - omxNum(r[k])) > 0.02) why.push(`${k === 'ag' ? 'aggregate' : 'percentage'} is ${r[k]} on "Omnibus" but ${g[k]} on the GL ${r.band} sheet`); }); }
+    if (why.length) scoreRows.push({ ...who(r), d: why.join('; ') });
+  });
+  if (scoreRows.length) add('error', 'Scores out of range or inconsistent between sheets', 'A percentage above 100%, a total that does not equal the sum of its scores, or the combined "Omnibus" sheet disagreeing with the grade-level sheet.', scoreRows);
+  else passed('Scores', 'Every percentage is within 0–100 and every aggregate equals the sum of its scores.');
+  // 2. text in the wrong column
+  const misplaced = [];
+  rows.forEach(r => { const e = omxText(r.em), g = perGl[r.s];
+    if (e.length > 60 && /\s/.test(e) && !/^[^\s]+@\S+(\s*[\/;,]\s*\S+@\S+)*$/.test(e)) misplaced.push({ ...who(r), d: `Email column holds a note: "${e.slice(0, 90)}…"` });
+    else if (combined && combined.rows.length && g && omxText(g.em) !== e) misplaced.push({ ...who(r), d: `Email differs between "Omnibus" ("${e.slice(0, 50) || 'blank'}") and the GL sheet ("${omxText(g.em).slice(0, 50) || 'blank'}")` }); });
+  misplaced.push(...reasonEmails);
+  if (misplaced.length) add('warn', 'Notes or email addresses in the wrong column', 'Working notes typed into the email column, emails that differ between sheets, or email addresses typed into the "Reason / Remarks" column of the January/July lists.', misplaced);
+  else passed('Columns', 'No notes in the email column and no email addresses in the reason column.');
+  // 3. swapped headings
+  if (swapped.length) add('warn', 'Column headings swapped on the January/July sheets', `On ${swapped.length} sheet(s) the columns headed "Present Post" and "Grade Level (Present)" (and the promotion pair) hold each other's values: grade levels sit under the post headings and posts under the grade-level headings. Affected: ${swapped.join(', ')}.`, [], { sheets: swapped });
+  else passed('January/July headings', 'Post and grade-level columns hold the right values.');
+  // 4. Oracle numbers
+  const oracles = {}, oracleRows = [];
+  rows.forEach(r => { const o = omxText(r.o); if (!/^\d+$/.test(o)) oracleRows.push({ ...who(r), d: o ? `Oracle No is "${o}" (not a number)` : 'Oracle No is blank' }); else (oracles[o] = oracles[o] || []).push(r); });
+  Object.entries(oracles).filter(([, l]) => l.length > 1).forEach(([o, l]) => l.forEach(r => oracleRows.push({ ...who(r), d: `Oracle No ${o} is shared by ${l.length} officers` })));
+  if (oracleRows.length) add('warn', 'Oracle numbers missing, not numeric or duplicated', 'These officers cannot be matched reliably by Oracle No; the SEAP number still identifies them.', oracleRows);
+  else passed('Oracle numbers', 'Every Oracle No is a number and none is repeated.');
+  // 5. emails
+  const emailRows = []; let blank = 0, multi = 0, bad = 0;
+  rows.forEach(r => { const e = omxText(r.em);
+    if (!e){ blank++; emailRows.push({ ...who(r), d: 'No email address' }); }
+    else if ((e.match(/@/g) || []).length > 1){ multi++; emailRows.push({ ...who(r), d: `More than one address: "${e.slice(0, 90)}"` }); }
+    else if (!OMX_EMAIL.test(e)){ bad++; emailRows.push({ ...who(r), d: `Not a valid address: "${e.slice(0, 90)}"` }); } });
+  if (emailRows.length) add('warn', 'Email addresses missing, doubled or invalid', `${blank} officer(s) have no email, ${multi} have more than one address in a cell, and ${bad} have an address that is not valid (for example commas instead of dots). Officers need one valid email to check their result online.`, emailRows, { noFlag: true });
+  else passed('Emails', 'Every officer has one valid email address.');
+  // 6. Report numbering
+  if (report && report.sections.length){
+    const nos = report.sections.map(x => x.no), missing = [];
+    for (let i = Math.min(...nos); i <= Math.max(...nos); i++) if (!nos.includes(i)) missing.push(i);
+    if (missing.length) add('info', 'Report sections missing from the numbering', `The "Report" sheet goes ${nos.join(', ')} — section(s) ${missing.join(', ')} are missing.`, [], { missing });
+    else passed('Report numbering', 'The Report sections are numbered without gaps.');
+  }
+  // 7. Absent count vs Report
+  let reportAbsent = null;
+  if (report && report.sections[0]){ const rs = report.sections[0].rows, hi = rs.findIndex(x => x.includes('Absent')), ti = rs.findIndex((x,i) => i > hi && /^total/i.test(x[0]));
+    if (hi >= 0 && ti >= 0){ const col = rs[hi].indexOf('Absent'), off = rs[hi].length - rs[ti].length; reportAbsent = omxNum(rs[ti][col - off]); } }
+  if (absent && reportAbsent !== null){
+    if (absent.rows.length !== reportAbsent){
+      const cats = {}; absent.rows.forEach(o => { const c = omxText(omxGet(absent, o, /ABSENCE CATEGORY/i)) || 'No category'; cats[c] = (cats[c] || 0) + 1; });
+      add('warn', 'Absent count differs between the Absent sheet and the Report', `The "Absent" sheet lists ${absent.rows.length} officers but the Report shows ${reportAbsent} absent. By category on the Absent sheet: ${Object.entries(cats).map(([c,n]) => `${c} ${n}`).join('; ')}. Some are probably counted as Not Eligible in the Report (for example deceased or suspended).`,
+        absent.rows.map(o => ({ s: omxText(omxGet(absent, o, /SEAP|ELIGIBILITY/i)), n: omxText(omxGet(absent, o, /FULL NAME/i)), m: omxText(omxGet(absent, o, /^MDA$/i)), d: omxText(omxGet(absent, o, /ABSENCE CATEGORY/i)) })), { noFlag: true });
+    } else passed('Absent count', `The Absent sheet and the Report agree (${reportAbsent}).`);
+  }
+  // 8. Excellence Award ties
+  if (award && award.sections.length){
+    const ties = [];
+    award.sections.forEach(sec => { const hi = sec.rows.findIndex(x => /^s\s*\/?\s*n$/i.test(x[0] || '')); if (hi < 0) return; const h = sec.rows[hi], ix = k => h.findIndex(x => new RegExp(k, 'i').test(x));
+      const groups = {}; sec.rows.slice(hi + 1).filter(x => /^\d+$/.test(x[0] || '')).forEach(x => { const key = `${x[ix('^MDA$')]}|${x[ix('CATEGORY')]}`; (groups[key] = groups[key] || []).push(x); });
+      Object.values(groups).filter(g => g.length > 1).forEach(g => g.forEach(x => ties.push({ s: x[ix('SEAP')], n: x[ix('NAME')], m: x[ix('^MDA$')], d: `${sec.title.replace(/^\d+\.\s*/, '')}: ${x[ix('CATEGORY')]} at ${x[ix('PERCENTAGE')]}% — shares the top place` }))); });
+    if (ties.length) add('warn', 'Excellence Award ties not broken', 'The award sheet says ties are broken by the higher SPADEV score, but these officers are still listed together for the same MDA and category.', ties);
+    else passed('Excellence Award', 'One top performer per MDA and category.');
+  }
+  // 9. awaiting results
+  const awaiting = rows.filter(r => r.st === 'Awaiting Results');
+  if (awaiting.length){ const why = {}; awaiting.forEach(r => { const k = r.ls || 'not stated'; why[k] = (why[k] || 0) + 1; });
+    add('info', 'Officers still awaiting results', `${awaiting.length} officer(s) cannot be classified yet. Missing: ${Object.entries(why).sort((a,b) => b[1]-a[1]).map(([k,n]) => `${k} ${n}`).join('; ')}.`, awaiting.map(r => ({ ...who(r), d: `Missing: ${r.ls || 'not stated'}` })), { noFlag: true }); }
+  else passed('Awaiting results', 'No officer is awaiting results.');
+  // consistency checks: a failure becomes an issue too
+  const seapCount = {}; rows.forEach(r => { seapCount[r.s] = (seapCount[r.s] || 0) + 1; });
+  const dupSeap = rows.filter(r => !r.s || seapCount[r.s] > 1);
+  if (dupSeap.length) add('error', 'SEAP numbers blank or repeated', 'Each officer needs one unique SEAP (examination) number.', dupSeap.map(r => ({ ...who(r), d: r.s ? 'SEAP number repeated' : 'SEAP number blank' })));
+  else passed('SEAP numbers', `All ${rows.length} SEAP numbers are present and unique.`);
+  if (lists.length){
+    const listed = rows.filter(r => (inList[r.s] || []).length !== 1);
+    if (listed.length) add('error', 'Officers not in exactly one January/July list', 'Every officer should appear in one January or July outcome list.', listed.map(r => ({ ...who(r), d: (inList[r.s] || []).length ? `In ${(inList[r.s] || []).map(x => x.sheet).join(' and ')}` : 'In no January/July list' })));
+    else passed('January/July lists', 'Every officer appears in exactly one January or July list.');
+    const monthBad = rows.filter(r => r.mo && omxMonth(r.nd) && omxMonth(r.nd) !== r.mo);
+    if (monthBad.length) add('warn', 'Notional date does not match the January/July list', 'The proposed notional date points to one month but the officer is listed under the other.', monthBad.map(r => ({ ...who(r), d: `Notional date ${r.nd}, listed under ${r.mo}` })));
+    else passed('Notional dates', 'Every notional date matches its January/July list.');
+    const ruleBad = rows.filter(r => { if (!['Successful','Not Successful'].includes(r.st)) return false; const p = omxNum(r.pc), o = omxNum(r.or); if (p === null) return true;
+      const ok = r.gl <= 10 ? p >= 50 : (p >= (r.gl <= 13 ? 55 : 60) && o !== null && o >= 10); return ok !== (r.st === 'Successful'); });
+    if (ruleBad.length) add('error', 'Outcome does not follow the pass marks', 'GL 06–10: 50%; GL 12–13: 55% and Oral 10/20; GL 14–16: 60% and Oral 10/20.', ruleBad.map(r => ({ ...who(r), d: `${r.pc}%, oral ${r.or || '—'}: listed ${omxLabel(r.st)}` })));
+    else passed('Pass marks', 'Every Recommended / Not Recommended outcome follows the pass marks (GL 06–10: 50%; GL 12–13: 55% and Oral 10/20; GL 14–16: 60% and Oral 10/20).');
+  }
+  const mdas = new Set(rows.map(r => r.m).filter(Boolean));
+  const meta = { fileName, sheets: wb.SheetNames, officers: rows.length, mdas: mdas.size, report, award, issues, checks };
+  return { rows, meta };
+}
+
+function omxCanView(){ return !!CURRENT_USER && (isAdminRole() || ['director','permsec'].includes(CURRENT_USER.role)); }
+function omxBadge(n){ const b = document.getElementById('omx-badge'); if (!b) return; b.hidden = !n; b.textContent = `⚠ ${n}`; b.title = `${n} data issue(s) flagged in the Omnibus Master`; }
+async function omxStatus(){
+  if (!omxCanView()) return;
+  try{ const res = await callScript({action:'omnibusStatus', token:AUTH_TOKEN}); omxBadge(res && res.success && res.loaded ? res.summary.issues : 0); }catch(e){}
+}
+async function loadOmnibus(){
+  if (!omxCanView()) return;
+  document.getElementById('omx-upload-btn').hidden = !isAdminRole();
+  showMsg('omx-msg','warn','Loading the Omnibus Master…');
+  try{
+    const res = await callScript({action:'omnibusGet', token:AUTH_TOKEN});
+    if (!res || !res.success){ showMsg('omx-msg','err',(res&&res.message)||'Could not load the Omnibus Master.'); return; }
+    document.getElementById('omx-msg').className = 'msgbox';
+    if (!res.loaded){ OMX.meta = null; OMX.rows = []; omxBadge(0); document.getElementById('omx-body').hidden = true;
+      showMsg('omx-msg','warn', isAdminRole() ? 'No Omnibus Master has been uploaded yet. Click “Upload Omnibus Master (.xlsx)”.' : 'No Omnibus Master has been uploaded yet.'); return; }
+    OMX.meta = res.meta; OMX.rows = res.rows; omxBadge(res.meta.issues.length);
+    document.getElementById('omx-body').hidden = false; omxRender();
+  }catch(err){ showMsg('omx-msg','err','Could not load the Omnibus Master: '+err.message); }
+}
+const omxSevPill = s => s === 'error' ? '<span class="pill err">Error</span>' : s === 'warn' ? '<span class="pill" style="background:var(--warn-bg);color:var(--warn);">Warning</span>' : '<span class="pill" style="background:#EEF1F5;color:var(--slate);">Note</span>';
+function omxRender(){
+  const m = OMX.meta, rows = OMX.rows;
+  document.getElementById('omx-meta').innerHTML = `<b>${escapeHtml(m.fileName)}</b> · ${m.officers.toLocaleString()} officers · ${m.mdas} MDAs · ${m.sheets.length} sheets · uploaded ${escapeHtml(m.uploadedAt||'')} by ${escapeHtml(m.uploadedBy||'')}`;
+  const n = m.issues.length;
+  document.getElementById('omx-alert').innerHTML = n ? `<div class="omx-alert"><div class="omx-alert-ic">⚠</div><div><b>${n} data issue${n>1?'s':''} found in this Omnibus Master.</b> The data below is shown exactly as uploaded and has not been changed. Review the issues, correct the workbook if necessary, and upload it again. Officers affected by an issue are marked ⚠ in the list.
+      <div class="omx-alert-list">${m.issues.map(i => `<a href="#omx-issue-${i.no}" data-omx-jump="${i.no}">${i.no}. ${escapeHtml(i.title)}${i.count?` (${i.count.toLocaleString()})`:''}</a>`).join('')}</div></div></div>`
+    : '<div class="msgbox show ok">✓ No data issues were found in this Omnibus Master.</div>';
+  document.getElementById('omx-issues').innerHTML = m.issues.map(i => `<div class="omx-issue sev-${i.sev}" id="omx-issue-${i.no}">
+      <div class="omx-issue-head"><span class="omx-no">${i.no}</span>${omxSevPill(i.sev)}<b>${escapeHtml(i.title)}</b>${i.count?`<span class="omx-count">${i.count.toLocaleString()} officer(s)</span>`:''}</div>
+      <p>${escapeHtml(i.text)}</p>
+      ${i.count ? `<button class="btn btn-ghost" data-omx-toggle="${i.no}">${OMX.open[i.no] ? 'Hide' : 'Show'} affected officers</button>
+      <div class="tablewrap omx-issue-rows" ${OMX.open[i.no] ? '' : 'hidden'}><table><thead><tr><th>SEAP No</th><th>Name</th><th>MDA</th><th>Detail</th></tr></thead><tbody>
+      ${i.rows.slice(0, 200).map(x => `<tr><td style="font-family:var(--mono);font-size:12px;white-space:nowrap;">${escapeHtml(x.s||'')}</td><td>${escapeHtml(x.n||'')}</td><td style="font-size:12px;">${escapeHtml(x.m||'')}</td><td style="font-size:12.5px;">${escapeHtml(x.d||'')}</td></tr>`).join('')}
+      </tbody></table>${i.count > 200 ? `<p class="hint" style="margin:6px 0 0;">Showing 200 of ${i.count.toLocaleString()} — use “Download issues (.xlsx)” for the full list.</p>` : ''}</div>` : ''}</div>`).join('');
+  document.getElementById('omx-checks').innerHTML = m.checks.length ? `<h4>✓ Checks passed (${m.checks.length})</h4><ul>${m.checks.map(c => `<li><b>${escapeHtml(c.title)}:</b> ${escapeHtml(c.text)}</li>`).join('')}</ul>` : '';
+  // summary from the officers' lists
+  const count = (f) => rows.filter(f).length, sts = OMX_ORDER.filter(s => rows.some(r => r.st === s)).concat(rows.some(r => !OMX_ORDER.includes(r.st)) ? [''] : []);
+  document.getElementById('omx-kpis').innerHTML = [[rows.length.toLocaleString(), 'Officers']].concat(sts.map(s => [count(r => r.st === s).toLocaleString(), omxLabel(s)]))
+    .map(([v,l]) => `<div class="kpi"><div class="n">${v}</div><div class="l">${escapeHtml(l)}</div></div>`).join('');
+  const table = (title, groups) => `<div class="omx-sum"><h4>${title}</h4><div class="tablewrap"><table><thead><tr><th></th>${sts.map(s => `<th>${escapeHtml(omxLabel(s))}</th>`).join('')}<th>Total</th></tr></thead><tbody>
+      ${groups.map(([lab, f]) => `<tr><td><b>${lab}</b></td>${sts.map(s => `<td>${count(r => f(r) && r.st === s).toLocaleString()}</td>`).join('')}<td><b>${count(f).toLocaleString()}</b></td></tr>`).join('')}
+      <tr class="tot"><td><b>Total</b></td>${sts.map(s => `<td><b>${count(r => r.st === s).toLocaleString()}</b></td>`).join('')}<td><b>${rows.length.toLocaleString()}</b></td></tr></tbody></table></div></div>`;
+  document.getElementById('omx-summary').innerHTML = table('By grade level', [['GL 06 – 10', r => r.band === '06-10'], ['GL 12 – 16', r => r.band === '12-16']])
+    + table('January and July', [['January · GL 06 – 10', r => r.mo === 'January' && r.band === '06-10'], ['January · GL 12 – 16', r => r.mo === 'January' && r.band === '12-16'], ['July · GL 06 – 10', r => r.mo === 'July' && r.band === '06-10'], ['July · GL 12 – 16', r => r.mo === 'July' && r.band === '12-16']]);
+  // filters
+  const sel = document.getElementById('omx-mda'), keep = sel.value, mdas = [...new Set(rows.map(r => r.m).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+  sel.innerHTML = '<option value="">All MDAs</option>' + mdas.map(x => `<option>${escapeHtml(x)}</option>`).join(''); if (mdas.includes(keep)) sel.value = keep;
+  const ss = document.getElementById('omx-status'), keepS = ss.value; ss.innerHTML = '<option value="">All outcomes</option>' + sts.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(omxLabel(s))}</option>`).join(''); ss.value = keepS;
+  // the workbook's own Report and Excellence Award, as uploaded
+  const raw = sec => sec ? sec.sections.map(x => `<h4>${escapeHtml(x.title)}</h4><div class="tablewrap"><table>${x.rows.map((r,i) => `<tr>${r.map(c => i === 0 && x.rows.length > 1 ? `<th>${escapeHtml(c)}</th>` : `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</table></div>`).join('') : '<p class="hint">Not in this workbook.</p>';
+  document.getElementById('omx-report').innerHTML = (m.report && m.report.intro.length ? `<p>${escapeHtml(m.report.intro.join(' '))}</p>` : '') + raw(m.report);
+  document.getElementById('omx-award').innerHTML = (m.award && m.award.intro.length ? `<p class="hint">${escapeHtml(m.award.intro.join(' '))}</p>` : '') + raw(m.award);
+  omxRenderTable();
+}
+function omxFiltered(){
+  const mda = document.getElementById('omx-mda').value, st = document.getElementById('omx-status').value, band = document.getElementById('omx-band').value, mo = document.getElementById('omx-month').value,
+    flagged = document.getElementById('omx-flagged').checked, q = document.getElementById('omx-search').value.trim().toLowerCase();
+  return OMX.rows.filter(r => (!mda || r.m === mda) && (!st || r.st === st) && (!band || r.band === band) && (!mo || r.mo === mo) && (!flagged || r.fl.length)
+    && (!q || [r.s, r.n, r.o, r.f].some(v => String(v||'').toLowerCase().includes(q))));
+}
+const omxScore = (v) => { const n = omxNum(v); return n === null ? (omxText(v) || '—') : String(Math.round(n * 1000) / 1000); };
+function omxRenderTable(){
+  const list = omxFiltered(), shown = list.slice(0, OMX_MAX_SHOW);
+  const pill = st => st === 'Successful' ? 'ok' : st === 'Not Successful' ? 'err' : '';
+  document.querySelector('#omx-table tbody').innerHTML = shown.map((r,i) => `<tr${r.fl.length ? ' class="omx-flag"' : ''}>
+    <td>${i+1}</td><td style="font-family:var(--mono);font-size:12px;white-space:nowrap;">${escapeHtml(r.s)}</td><td><b>${escapeHtml(r.n)}</b></td><td style="font-size:12px;">${escapeHtml(r.m)}</td>
+    <td>GL ${escapeHtml(String(r.gp||'—'))}</td><td>${escapeHtml(r.mo||'—')}</td>
+    <td>${omxScore(r.cbt)}<span class="omx-of">/${r.band === '06-10' ? 60 : 30}</span></td><td>${r.band === '06-10' ? '—' : omxScore(r.wr)}</td><td>${omxScore(r.sp)}<span class="omx-of">/${r.band === '06-10' ? 40 : 20}</span></td><td>${r.band === '06-10' ? '—' : omxScore(r.or)}</td>
+    <td><b>${omxScore(r.pc)}</b></td><td><span class="pill ${pill(r.st)}"${pill(r.st) ? '' : ' style="background:#EEF1F5;color:var(--slate);"'}>${escapeHtml(omxLabel(r.st))}</span>${r.ab ? `<div class="hint" style="margin:2px 0 0;">${escapeHtml(r.ab)}</div>` : ''}</td>
+    <td style="font-size:12px;">${escapeHtml(r.cf || '')}${r.st === 'Awaiting Results' && r.ls ? `Missing: ${escapeHtml(r.ls)}` : ''}</td>
+    <td>${r.fl.map(no => `<a href="#omx-issue-${no}" class="omx-chip" data-omx-jump="${no}" title="${escapeHtml(OMX.meta.issues[no-1].title)}">⚠ ${no}</a>`).join(' ')}</td></tr>`).join('')
+    || '<tr><td colspan="14" class="hint">No officer matches.</td></tr>';
+  document.getElementById('omx-count').textContent = list.length > OMX_MAX_SHOW ? `Showing the first ${OMX_MAX_SHOW} of ${list.length.toLocaleString()} — choose an MDA or search to narrow the list.` : `${list.length.toLocaleString()} officer(s) shown.`;
+}
+['omx-mda','omx-status','omx-band','omx-month','omx-flagged'].forEach(id => document.getElementById(id).addEventListener('change', omxRenderTable));
+document.getElementById('omx-search').addEventListener('input', omxRenderTable);
+document.getElementById('omx-refresh').addEventListener('click', loadOmnibus);
+document.getElementById('panel-omnibus').addEventListener('click', e => {
+  const t = e.target.closest('[data-omx-toggle]');
+  if (t){ const no = +t.dataset.omxToggle; OMX.open[no] = !OMX.open[no]; const box = t.nextElementSibling; box.hidden = !OMX.open[no]; t.textContent = `${OMX.open[no] ? 'Hide' : 'Show'} affected officers`; return; }
+  const j = e.target.closest('[data-omx-jump]');
+  if (j){ e.preventDefault(); const el = document.getElementById('omx-issue-' + j.dataset.omxJump); if (el){ el.scrollIntoView({behavior:'smooth', block:'center'}); el.classList.add('omx-hl'); setTimeout(() => el.classList.remove('omx-hl'), 1600); } }
+});
+// Administrators: upload (read in the browser, checked, then stored in batches)
+document.getElementById('omx-upload-btn').addEventListener('click', () => document.getElementById('omx-file').click());
+document.getElementById('omx-file').addEventListener('change', async e => {
+  const file = e.target.files && e.target.files[0]; e.target.value = ''; if (!file) return;
+  const btn = document.getElementById('omx-upload-btn'); btn.disabled = true;
+  try{
+    showMsg('omx-msg','warn',`Reading ${file.name}…`);
+    const wb = XLSX.read(await file.arrayBuffer(), {type:'array'});
+    const { rows, meta } = omxAnalyse(wb, file.name);
+    if (OMX.meta && !confirm(`Replace the current Omnibus Master (${OMX.meta.fileName}, ${OMX.meta.officers} officers) with ${file.name} (${rows.length} officers)?`)){ document.getElementById('omx-msg').className = 'msgbox'; return; }
+    let res = await callScript({action:'omnibusUpload', token:AUTH_TOKEN, phase:'start', meta});
+    if (!res || !res.success) throw new Error((res&&res.message)||'Could not start the upload.');
+    for (let i = 0; i < rows.length; i += 500){
+      showMsg('omx-msg','warn',`Saving officers ${i+1}–${Math.min(i+500, rows.length)} of ${rows.length}…`);
+      res = await callScript({action:'omnibusUpload', token:AUTH_TOKEN, phase:'rows', rows:rows.slice(i, i+500)});
+      if (!res || !res.success) throw new Error((res&&res.message)||'Saving stopped.');
+    }
+    res = await callScript({action:'omnibusUpload', token:AUTH_TOKEN, phase:'finish'});
+    if (!res || !res.success) throw new Error((res&&res.message)||'Could not finish the upload.');
+    await loadOmnibus();
+    showMsg('omx-msg', meta.issues.length ? 'warn' : 'ok', `✓ ${file.name} uploaded: ${rows.length.toLocaleString()} officers.` + (meta.issues.length ? ` ${meta.issues.length} data issue(s) flagged below — the data is kept exactly as uploaded.` : ' No data issues found.'));
+  }catch(err){ showMsg('omx-msg','err','Could not upload the Omnibus Master: '+err.message); }
+  finally{ btn.disabled = false; }
+});
+document.getElementById('omx-download').addEventListener('click', () => {
+  const rows = omxFiltered().map((r,i) => ({ 'S/N':i+1, 'FULL NAME (SURNAME FIRST)':r.n, 'CSC FILE NUMBER':r.f, 'ORACLE NUMBER':r.o, 'MDA':r.m, 'SEAP NUMBER':r.s, 'POST OF FIRST APPOINTMENT':r.p1, 'GRADE LEVEL (First Appointment)':r.g1,
+    'DATE OF FIRST APPOINTMENT':r.d1, 'DATE OF CONFIRMATION':r.dc, 'PRESENT POST':r.pp, 'GRADE LEVEL (Present)':r.gp, 'DATE OF PRESENT APPOINTMENT':r.dp, 'PROMOTION POST':r.pr, 'GRADE LEVEL (Promotion)':r.gr,
+    'PROPOSED NOTIONAL DATE':r.nd, 'PROPOSED FINANCIAL DATE':r.fd, 'CBT':r.cbt, 'WRITTEN':r.wr, 'SPADEV':r.sp, 'ORAL':r.or, 'AGGREGATE':r.ag, 'PERCENTAGE':r.pc, 'OUTCOME':omxLabel(r.st), 'LIST':r.mo,
+    'CRITERIA FAILED':r.cf, 'LIST REASON / REMARKS':r.ls, 'ABSENCE CATEGORY':r.ab || '', 'OFFICIAL/FUNCTIONAL EMAIL':r.em, 'PEOPLE LIVING WITH DISABILITY (TYPE)':r.dis, 'REMARKS':r.rk, 'DATA ISSUES':r.fl.join(', ') }));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{Note:'No officers'}]), 'Officers');
+  XLSX.writeFile(wb, `Omnibus_Officers_${safeFileName(document.getElementById('omx-mda').value || 'All_MDAs')}.xlsx`);
+});
+document.getElementById('omx-issues-download').addEventListener('click', () => {
+  if (!OMX.meta) return;
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(OMX.meta.issues.map(i => ({ 'No':i.no, 'Severity':i.sev, 'Issue':i.title, 'Officers affected':i.count, 'Explanation':i.text })).concat(OMX.meta.issues.length ? [] : [{ Note:'No data issues' }])), 'Issues');
+  OMX.meta.issues.filter(i => i.count).forEach(i => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(i.rows.map(x => ({ 'SEAP NUMBER':x.s, 'NAME':x.n, 'MDA':x.m, 'DETAIL':x.d }))), `${i.no} ${i.title}`.replace(/[\\/?*[\]:]/g, '').slice(0, 31)));
+  XLSX.writeFile(wb, `Omnibus_Data_Issues_${new Date().toISOString().slice(0,10)}.xlsx`);
+});
 
 /* =========================================================================
    VERIFICATION — the MDA uploads an Excel sheet of its officers' details and

@@ -90,6 +90,9 @@ function doPost(e) {
       case 'confirmResults': return handleConfirmResults(body);
       case 'importResultEmails': return handleImportResultEmails(body);
       case 'resultLookup': return handleResultLookup(body);
+      case 'omnibusUpload': return handleOmnibusUpload(body);
+      case 'omnibusGet': return handleOmnibusGet(body);
+      case 'omnibusStatus': return handleOmnibusStatus(body);
       case 'saveMdaLink': return handleSaveMdaLink(body);
       case 'setMdaLinkActive': return handleSetMdaLinkActive(body);
       case 'login': return handleLogin(body);
@@ -129,7 +132,7 @@ const WRITE_ACTIONS = ['login','logout','requestPasswordReset','resetPassword','
   'adminCreateUser','adminDeleteUser','adminUpdateRecord','adminDeleteRecord','submitBrief','updateBrief',
   'authorizeBrief','saveVerification','saveVerifiedData','updateVerifiedRecord','regroupVerifiedMda',
   'mdaLinkOpen','mdaLinkLog','mdaLinkSignOut','saveMdaLink','setMdaLinkActive',
-  'saveResult','confirmResults','importResultEmails','resultLookup'];
+  'saveResult','confirmResults','importResultEmails','resultLookup','omnibusUpload'];
 
 function doGet(e) {
   return jsonOut({ success: true, message: 'Y2027 Eligibility List backend is running.' });
@@ -1616,4 +1619,80 @@ function handleResultLookup(body) {
   const out = {}; ['seap_no', 'surname_first', 'mda', 'oracle_no', 'written', 'oral', 'total', 'remark', 'comment', 'confirmed_at'].forEach(k => { out[k] = r[k]; });
   out.photo = briefPhoto(r.brief_id) || (mdaVerifiedRows(r.mda).filter(x => String(x.brief_id) === r.brief_id).map(x => String(x.photo || ''))[0] || '');
   return jsonOut({ success: true, released: true, record: out });
+}
+
+/* ========================================================================
+   OMNIBUS MASTER — the Commission's results workbook, uploaded by an
+   administrator and shown to administrators, the Director CMD and the
+   Permanent Secretary exactly as uploaded, with the data issues the page
+   found. One JSON row per officer; the summary is split across cells
+   (a Sheets cell holds at most 50,000 characters).
+   ======================================================================== */
+const OMNIBUS_SHEET = 'Omnibus Master', OMNIBUS_META_SHEET = 'Omnibus Meta';
+function omnibusSheet(name, cols) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) { sh = ss.insertSheet(name); sh.getRange(1, 1, 1, cols.length).setValues([cols]); sh.setFrozenRows(1); }
+  return sh;
+}
+function omnibusClear(sh, width) { if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, width).clearContent(); }
+function omnibusReadMeta(id) {
+  const sh = omnibusSheet(OMNIBUS_META_SHEET, ['id', 'part', 'text']);
+  if (sh.getLastRow() < 2) return null;
+  const parts = sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues().filter(r => String(r[0]) === String(id)).sort((a, b) => Number(a[1]) - Number(b[1]));
+  if (!parts.length) return null;
+  try { return JSON.parse(parts.map(r => String(r[2])).join('')); } catch (e) { return null; }
+}
+function omnibusWriteMeta(metas) {   // metas: {1: object, 2: object}
+  const sh = omnibusSheet(OMNIBUS_META_SHEET, ['id', 'part', 'text']);
+  omnibusClear(sh, 3);
+  const rows = [];
+  Object.keys(metas).forEach(id => { const t = JSON.stringify(metas[id]); for (let i = 0, p = 0; i < t.length; i += 45000, p++) rows.push([id, String(p), t.slice(i, i + 45000)]); });
+  if (rows.length) writeRowsAsText(sh, 2, rows, 3);
+}
+function omnibusRequireViewer(token) {
+  const s = requireUser(token);
+  if (['admin', 'superadmin', 'director', 'permsec'].indexOf(s.role) === -1 && !isSuperAdminEmail(s.email)) throw new Error('Only administrators, the Director CMD and the Permanent Secretary can view the Omnibus Master.');
+  return s;
+}
+function handleOmnibusUpload(body) {
+  const s = requireAdmin(body.token);
+  const phase = String(body.phase || ''), now = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+  const rowsSheet = omnibusSheet(OMNIBUS_SHEET, ['seap', 'data']);
+  if (phase === 'start') {
+    const meta = body.meta && typeof body.meta === 'object' ? body.meta : null;
+    if (!meta || !Number(meta.officers)) return jsonOut({ success: false, message: 'The workbook summary is missing.' });
+    omnibusClear(rowsSheet, 2);
+    const full = Object.assign({}, meta, { uploadedBy: s.name + ' (' + s.email + ')', uploadedAt: now, complete: false });
+    omnibusWriteMeta({ 1: full, 2: { fileName: String(meta.fileName || ''), officers: Number(meta.officers), issues: (meta.issues || []).length, uploadedAt: now, complete: false } });
+    return jsonOut({ success: true });
+  }
+  if (phase === 'rows') {
+    const rows = Array.isArray(body.rows) ? body.rows.slice(0, 1000) : [];
+    if (rows.length) writeRowsAsText(rowsSheet, rowsSheet.getLastRow() + 1, rows.map(r => [String(r && r.s || ''), JSON.stringify(r)]), 2);
+    return jsonOut({ success: true, saved: rows.length });
+  }
+  if (phase === 'finish') {
+    const meta = omnibusReadMeta(1), sum = omnibusReadMeta(2);
+    if (!meta) return jsonOut({ success: false, message: 'Start the upload again.' });
+    const n = Math.max(0, rowsSheet.getLastRow() - 1);
+    if (n !== Number(meta.officers)) return jsonOut({ success: false, message: 'Only ' + n + ' of ' + meta.officers + ' officers arrived. Please upload the workbook again.' });
+    meta.complete = true; sum.complete = true; omnibusWriteMeta({ 1: meta, 2: sum });
+    appendLog([resultLogRow(s, {}, 'Omnibus Master uploaded', n + ' officers; ' + (meta.issues || []).length + ' data issue(s) flagged')]);
+    return jsonOut({ success: true, officers: n });
+  }
+  return jsonOut({ success: false, message: 'Unknown upload step.' });
+}
+function handleOmnibusGet(body) {
+  omnibusRequireViewer(body.token);
+  const meta = omnibusReadMeta(1);
+  if (!meta || !meta.complete) return jsonOut({ success: true, loaded: false });
+  const sh = omnibusSheet(OMNIBUS_SHEET, ['seap', 'data']);
+  const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().map(r => { try { return JSON.parse(String(r[1])); } catch (e) { return null; } }).filter(Boolean) : [];
+  return jsonOut({ success: true, loaded: true, meta: meta, rows: rows });
+}
+function handleOmnibusStatus(body) {
+  omnibusRequireViewer(body.token);
+  const sum = omnibusReadMeta(2);
+  return jsonOut({ success: true, loaded: !!(sum && sum.complete), summary: sum && sum.complete ? sum : null });
 }

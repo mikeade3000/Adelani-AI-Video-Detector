@@ -117,6 +117,7 @@ class UserError extends Error {}
 async function route(ctx, body) {
   if (VERIFIED_ACTIONS.includes(body.action) || /mdaLink|MdaLink/.test(str(body.action))) await ensureVerifiedSchema(ctx);
   if (/mdaLink|MdaLink/.test(str(body.action))) await ensureMdaLinkSchema(ctx);
+  if (/^omnibus/.test(str(body.action))) await ensureOmnibusSchema(ctx);
   if (RESULT_ACTIONS.includes(body.action)) { await ensureVerifiedSchema(ctx); await ensureResultsSchema(ctx); }
   switch (body.action) {
     case 'ping': return { success: true, message: 'pong' };
@@ -136,6 +137,9 @@ async function route(ctx, body) {
     case 'confirmResults': return handleConfirmResults(ctx, body);
     case 'importResultEmails': return handleImportResultEmails(ctx, body);
     case 'resultLookup': return handleResultLookup(ctx, body);
+    case 'omnibusUpload': return handleOmnibusUpload(ctx, body);
+    case 'omnibusGet': return handleOmnibusGet(ctx, body);
+    case 'omnibusStatus': return handleOmnibusStatus(ctx, body);
     case 'saveMdaLink': return handleSaveMdaLink(ctx, body);
     case 'setMdaLinkActive': return handleSetMdaLinkActive(ctx, body);
     case 'login': return handleLogin(ctx, body);
@@ -1045,6 +1049,78 @@ async function handleResultLookup(ctx, body) {
   const out = {}; ['seap_no', 'surname_first', 'mda', 'oracle_no', 'written', 'oral', 'total', 'remark', 'comment', 'confirmed_at'].forEach(k => { out[k] = r[k]; });
   out.photo = str(ph && ph.photo);
   return { success: true, released: true, record: out };
+}
+
+/* ========================================================================
+   OMNIBUS MASTER — the Commission's results workbook (Y2027 Promotion Omnibus
+   Master), uploaded by an administrator and shown to administrators, the
+   Director CMD and the Permanent Secretary exactly as uploaded. The page reads
+   the workbook and checks it for data issues; the server keeps the officers'
+   rows, the summary and the list of issues, so everyone sees the same notices.
+   Upload runs in three steps (start, rows in batches, finish) so a large
+   workbook never exceeds one request; the new data shows only once complete.
+   ======================================================================== */
+let omnibusSchemaReady = false;
+async function ensureOmnibusSchema(ctx) {
+  if (omnibusSchemaReady) return;
+  await ctx.db.batch([
+    ctx.db.prepare('CREATE TABLE IF NOT EXISTS omnibus_rows (seq INTEGER PRIMARY KEY AUTOINCREMENT, seap TEXT, data TEXT)'),
+    ctx.db.prepare('CREATE TABLE IF NOT EXISTS omnibus_meta (id INTEGER PRIMARY KEY, data TEXT)'),
+  ]);
+  omnibusSchemaReady = true;
+}
+const OMNIBUS_VIEW_ROLES = ['admin', 'superadmin', 'director', 'permsec'];
+async function requireOmnibusViewer(ctx, token) {
+  const s = await requireUser(ctx, token);
+  if (!OMNIBUS_VIEW_ROLES.includes(s.role) && !(await isSuperAdminUser(ctx, s))) throw new UserError('Only administrators, the Director CMD and the Permanent Secretary can view the Omnibus Master.');
+  return s;
+}
+const omnibusMeta = async (ctx, id) => { const r = await ctx.first('SELECT data FROM omnibus_meta WHERE id = ?', id); try { return r ? JSON.parse(r.data) : null; } catch (e) { return null; } };
+async function handleOmnibusUpload(ctx, body) {
+  const s = await requireAdmin(ctx, body.token);
+  const phase = str(body.phase);
+  if (phase === 'start') {
+    const meta = body.meta && typeof body.meta === 'object' ? body.meta : null;
+    if (!meta || !Number(meta.officers)) return { success: false, message: 'The workbook summary is missing.' };
+    const text = JSON.stringify({ ...meta, uploadedBy: `${s.name} (${s.email})`, uploadedAt: lagosNow(), complete: false });
+    if (text.length > 1800000) return { success: false, message: 'The workbook summary is too large to store.' };
+    const summary = { fileName: str(meta.fileName), officers: Number(meta.officers), issues: (meta.issues || []).length, uploadedAt: lagosNow(), complete: false };
+    await ctx.db.batch([ctx.db.prepare('DELETE FROM omnibus_rows'), ctx.db.prepare('INSERT OR REPLACE INTO omnibus_meta (id, data) VALUES (1, ?)').bind(text),
+      ctx.db.prepare('INSERT OR REPLACE INTO omnibus_meta (id, data) VALUES (2, ?)').bind(JSON.stringify(summary))]);
+    return { success: true };
+  }
+  if (phase === 'rows') {
+    const rows = Array.isArray(body.rows) ? body.rows.slice(0, 1000) : [];
+    const stmts = rows.map(r => ctx.db.prepare('INSERT INTO omnibus_rows (seap, data) VALUES (?, ?)').bind(str(r && r.s), JSON.stringify(r)));
+    for (let i = 0; i < stmts.length; i += 100) await ctx.db.batch(stmts.slice(i, i + 100));
+    return { success: true, saved: rows.length };
+  }
+  if (phase === 'finish') {
+    const meta = await omnibusMeta(ctx, 1), sum = await omnibusMeta(ctx, 2);
+    if (!meta) return { success: false, message: 'Start the upload again.' };
+    const n = (await ctx.first('SELECT COUNT(*) AS n FROM omnibus_rows')).n;
+    if (n !== Number(meta.officers)) return { success: false, message: `Only ${n} of ${meta.officers} officers arrived. Please upload the workbook again.` };
+    meta.complete = true; sum.complete = true;
+    const log = { id: uuid(), timestamp: lagosNow(), checked_by: `${s.name} (${s.email})`, mda: '', source: 'Omnibus Master', file_name: str(meta.fileName), officer_name: '', oracle_no: '', csc_file_no: '',
+      record_id: '', status: 'Omnibus Master uploaded', match_method: '', fields_compared: '', fields_matched: '', discrepancies: String((meta.issues || []).length), discrepancy_details: `${n} officers; ${(meta.issues || []).length} data issue(s) flagged` };
+    await ctx.db.batch([ctx.db.prepare('UPDATE omnibus_meta SET data = ? WHERE id = 1').bind(JSON.stringify(meta)), ctx.db.prepare('UPDATE omnibus_meta SET data = ? WHERE id = 2').bind(JSON.stringify(sum)),
+      ctx.db.prepare(VERIFICATION_INSERT).bind(...VERIFICATION_COLUMNS.map(c => str(log[c])))]);
+    return { success: true, officers: n };
+  }
+  return { success: false, message: 'Unknown upload step.' };
+}
+async function handleOmnibusGet(ctx, body) {
+  await requireOmnibusViewer(ctx, body.token);
+  const meta = await omnibusMeta(ctx, 1);
+  if (!meta || !meta.complete) return { success: true, loaded: false };
+  const rows = (await ctx.all('SELECT data FROM omnibus_rows ORDER BY seq')).map(r => { try { return JSON.parse(r.data); } catch (e) { return null; } }).filter(Boolean);
+  return { success: true, loaded: true, meta, rows };
+}
+// Small summary for the tab's warning badge, fetched at sign-in.
+async function handleOmnibusStatus(ctx, body) {
+  await requireOmnibusViewer(ctx, body.token);
+  const sum = await omnibusMeta(ctx, 2);
+  return { success: true, loaded: !!(sum && sum.complete), summary: sum && sum.complete ? sum : null };
 }
 
 /* ========================================================================

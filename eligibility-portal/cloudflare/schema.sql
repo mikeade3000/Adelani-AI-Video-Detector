@@ -105,3 +105,8 @@ CREATE TABLE IF NOT EXISTS results (
 CREATE TABLE IF NOT EXISTS result_tries (   -- unsuccessful candidate sign-ins; 5 lock that number for 15 minutes
   seap TEXT PRIMARY KEY, fails INTEGER DEFAULT 0, window_start INTEGER
 );
+
+-- Omnibus Master (the results workbook): one row per officer (JSON, exactly as uploaded) and the
+-- workbook's summary and data-issue list. (Also created by the Worker on first use.)
+CREATE TABLE IF NOT EXISTS omnibus_rows (seq INTEGER PRIMARY KEY AUTOINCREMENT, seap TEXT, data TEXT);
+CREATE TABLE IF NOT EXISTS omnibus_meta (id INTEGER PRIMARY KEY, data TEXT);

@@ -188,6 +188,42 @@ Administrators can **Import candidate emails (.xlsx)** from a sheet with an Elig
 
 It shows the officer's photograph, scores, total and remark, with a **Print** button. Only **confirmed** results are shown; before that it says the result has not been released. 5 wrong attempts on one number lock it for 15 minutes.
 
+### Omnibus Master (results workbook)
+
+The **Omnibus Master** tab is for administrators, the Director CMD and the Permanent Secretary. It shows the Commission's results workbook, the Y2027 Promotion Omnibus Master, **exactly as uploaded**.
+
+**Uploading.** An administrator clicks **Upload Omnibus Master (.xlsx)**.
+* The page reads every sheet: Omnibus, GL 6-10, GL 12-16, the January/July lists, Absent, Report and Excellence Award.
+* It saves all officers in batches. The new data appears only once every officer has arrived.
+* A new upload replaces the previous one.
+
+**Data-issue notices.** The data is never changed. Instead, every upload is checked and the issues are made visible so they can be corrected in the workbook and uploaded again, if necessary:
+* a red **⚠ badge** on the tab, shown from sign-in;
+* a **banner** listing every issue, with one card per issue (severity, explanation, affected officers);
+* a **⚠ mark** on each affected officer in the list, with an "Only officers with data issues" filter;
+* **Download issues (.xlsx)**, with one sheet per issue.
+
+What is checked:
+* scores above 100%, totals that do not add up, and the combined sheet disagreeing with the grade-level sheets;
+* notes or email addresses in the wrong column;
+* swapped column headings;
+* Oracle numbers that are missing, not numeric or repeated;
+* emails that are missing, doubled or invalid;
+* gaps in the Report's numbering;
+* the Absent sheet disagreeing with the Report;
+* Excellence Award ties that were not broken;
+* officers awaiting results;
+* unique SEAP numbers, one January/July list per officer, notional dates, and outcomes against the pass marks.
+
+Checks that pass are listed in green.
+
+**What the tab shows**
+* outcome totals: Recommended, Not Recommended, Absent / Not Eligible, Awaiting Results;
+* totals by grade level and by January/July;
+* the pass marks used;
+* an officer list with all scores, filterable by MDA, outcome, grade level and month, with search and an Excel download;
+* the workbook's own Report and Excellence Award, as uploaded.
+
 ### Reports on Verified and Authentic Data
 
 The **Reports** tab (administrators) has a **Report on** choice:
