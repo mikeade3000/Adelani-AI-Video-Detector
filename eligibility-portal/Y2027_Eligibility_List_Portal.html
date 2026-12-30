@@ -3590,7 +3590,7 @@ function omxAnalyse(wb, fileName){
   const oracles = {}, oracleRows = [];
   rows.forEach(r => { const o = omxText(r.o); if (!/^\d+$/.test(o)) oracleRows.push({ ...who(r), d: o ? `Oracle No is "${o}" (not a number)` : 'Oracle No is blank' }); else (oracles[o] = oracles[o] || []).push(r); });
   Object.entries(oracles).filter(([, l]) => l.length > 1).forEach(([o, l]) => l.forEach(r => oracleRows.push({ ...who(r), d: `Oracle No ${o} is shared by ${l.length} officers` })));
-  if (oracleRows.length) add('warn', 'Oracle numbers missing, not numeric or duplicated', 'These officers cannot be matched reliably by Oracle No; the SEAP number still identifies them.', oracleRows);
+  if (oracleRows.length) add('warn', 'Oracle numbers missing, not numeric or duplicated', 'Check My Result uses the Oracle number, so these officers cannot check their result online until their Oracle number is corrected. The SEAP number still identifies them.', oracleRows);
   else passed('Oracle numbers', 'Every Oracle No is a number and none is repeated.');
   // 5. emails
   const emailRows = []; let blank = 0, multi = 0, bad = 0;
@@ -3598,7 +3598,7 @@ function omxAnalyse(wb, fileName){
     if (!e){ blank++; emailRows.push({ ...who(r), d: 'No email address' }); }
     else if ((e.match(/@/g) || []).length > 1){ multi++; emailRows.push({ ...who(r), d: `More than one address: "${e.slice(0, 90)}"` }); }
     else if (!OMX_EMAIL.test(e)){ bad++; emailRows.push({ ...who(r), d: `Not a valid address: "${e.slice(0, 90)}"` }); } });
-  if (emailRows.length) add('warn', 'Email addresses missing, doubled or invalid', `${blank} officer(s) have no email, ${multi} have more than one address in a cell, and ${bad} have an address that is not valid (for example commas instead of dots). Officers need one valid email to check their result online.`, emailRows, { noFlag: true });
+  if (emailRows.length) add('warn', 'Email addresses missing, doubled or invalid', `${blank} officer(s) have no email, ${multi} have more than one address in a cell, and ${bad} have an address that is not valid (for example commas instead of dots). Correct these so the Commission can contact officers by email.`, emailRows, { noFlag: true });
   else passed('Emails', 'Every officer has one valid email address.');
   // 6. Report numbering
   if (report && report.sections.length){
