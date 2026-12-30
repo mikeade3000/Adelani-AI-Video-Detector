@@ -184,9 +184,16 @@ Administrators can **Import candidate emails (.xlsx)** from a sheet with an Elig
 
 **Officers: Check My Result.** On the portal's front page, the **Check My Result** tab (or the address ending `?result`) asks for:
 * the **Examination Number**, which is the Eligibility/SEAP Number on the slip;
-* the officer's **email address** recorded with the result.
+* the officer's **Oracle Number**.
 
-It shows the officer's photograph, scores, total and remark, with a **Print** button. Only **confirmed** results are shown; before that it says the result has not been released. 5 wrong attempts on one number lock it for 15 minutes.
+The result comes from the **Omnibus Master**. It shows the photograph (from Form A), every score with its maximum, the total percentage and the outcome:
+* **Recommended**;
+* **Not Recommended**, with the criteria not met;
+* **Absent / Not Eligible**, which asks the officer to contact the Commission;
+* **Awaiting Results**, listing what is still missing.
+
+Remarks, reasons and emails are never shown. There is a **Print** button. 5 wrong attempts on one number lock it for 15 minutes. Until an Omnibus Master is uploaded, the page says results have not been published.
+(The Results tab, where panels enter results and the Director CMD confirms them, still works for the panels' own records, but Check My Result now reads the Omnibus Master.)
 
 ### Omnibus Master (results workbook)
 
@@ -216,6 +223,13 @@ What is checked:
 * unique SEAP numbers, one January/July list per officer, notional dates, and outcomes against the pass marks.
 
 Checks that pass are listed in green.
+
+**Full-screen views with charts.** Each of these opens a wide, full-screen view. Every section can be opened on its own, with its charts and table, and printed:
+* **Report:** the workbook's own Report, one item per section (grade-level summary, January and July, recommended and not recommended by grade level, GL 12–16 by cadre).
+* **SEAP Excellence Award:** the overall winners as medals, and each MDA's highest Senior and Junior performers charted.
+* **By grade level** (click the heading): overview, each grade level from GL 06 to GL 16, recommendation rates and score distributions.
+* **January and July** (click the heading): overview, January, July, and both months by MDA.
+* **Results overview**, also opened from the summary tiles: all outcomes, outcomes by MDA, why officers were not recommended, and the scores still awaited.
 
 **What the tab shows**
 * outcome totals: Recommended, Not Recommended, Absent / Not Eligible, Awaiting Results;
