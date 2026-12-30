@@ -1030,23 +1030,41 @@ async function handleImportResultEmails(ctx, body) {
   return { success: true, saved, notFound, invalid };
 }
 // Public: an officer's own CONFIRMED result, with their Eligibility/SEAP (examination) number and email.
+// Public: an officer's own result from the Omnibus Master, with their Eligibility/SEAP (examination)
+// number and Oracle number. Only what the officer needs is returned: no remarks, reasons or emails.
+const OMNIBUS_OUTCOME = { 'Successful': 'Recommended', 'Not Successful': 'Not Recommended', 'Absent & Not Eligible': 'Absent / Not Eligible', 'Awaiting Results': 'Awaiting Results' };
+function omnibusResultOut(r) {
+  const band = (parseInt(r.gp, 10) || 99) <= 10 ? '06-10' : '12-16';
+  const out = { seap_no: str(r.s), surname_first: str(r.n), mda: str(r.m), oracle_no: str(r.o), gl: str(r.gp), promotion_gl: str(r.gr), present_post: str(r.pp), promotion_post: str(r.pr),
+    band, month: str(r.mo), notional: str(r.nd), status: str(r.st), outcome: OMNIBUS_OUTCOME[str(r.st)] || str(r.st) || 'Not yet classified' };
+  if (['Successful', 'Not Successful'].includes(out.status) || out.status === 'Awaiting Results') {
+    out.scores = band === '06-10' ? [['CBT', r.cbt, 60], ['SPADEV', r.sp, 40]] : [['CBT', r.cbt, 30], ['Written', r.wr, 30], ['SPADEV', r.sp, 20], ['Oral', r.or, 20]];
+    out.scores = out.scores.map(([k, v, max]) => ({ name: k, score: typeof v === 'number' ? v : str(v), max }));
+    out.percentage = typeof r.pc === 'number' ? r.pc : str(r.pc);
+  }
+  if (out.status === 'Not Successful') out.criteria_failed = str(r.cf);
+  if (out.status === 'Awaiting Results') out.missing = str(r.ls);
+  return out;
+}
 async function handleResultLookup(ctx, body) {
-  const seap = str(body.seap_no).trim(), email = lower(body.email), key = lower(seap);
-  if (!seap || !EMAIL_RE.test(email)) return { success: false, message: 'Enter your Examination (Eligibility/SEAP) Number and your email address.' };
+  const seap = str(body.seap_no).trim(), oracle = digitsOnly(body.oracle_no), key = lower(seap);
+  if (!seap || !oracle) return { success: false, message: 'Enter your Examination (Eligibility/SEAP) Number and your Oracle Number.' };
+  await ensureOmnibusSchema(ctx);
+  const sum = await omnibusMeta(ctx, 2);
+  if (!sum || !sum.complete) return { success: false, message: 'Results have not been published yet. Please check again later.' };
   const now = Date.now();
   const tries = await ctx.first('SELECT * FROM result_tries WHERE seap = ?', key);
   const fresh = !tries || now - Number(tries.window_start) > RESULT_LOCK_MS, fails = fresh ? 0 : Number(tries.fails) || 0;
   if (fails >= RESULT_TRIES) return { success: false, message: 'Too many unsuccessful attempts for this Examination Number. Please wait 15 minutes and try again.' };
-  const row = await ctx.first(`${RESULT_SELECT} WHERE lower(trim(v.seap_no)) = ?`, key);
-  const r = row && resultOut(row);
-  if (!r || !r.email || r.email !== email) {
+  const rows = await ctx.all('SELECT data FROM omnibus_rows WHERE lower(trim(seap)) = ?', key);
+  const r = rows.map(x => { try { return JSON.parse(x.data); } catch (e) { return null; } }).find(x => x && digitsOnly(x.o) === oracle);
+  if (!r) {
     await ctx.run('INSERT OR REPLACE INTO result_tries (seap, fails, window_start) VALUES (?, ?, ?)', key, fails + 1, fresh ? now : Number(tries.window_start));
-    return { success: false, message: 'No result matches that Examination Number and email address. Check both and try again.' };
+    return { success: false, message: 'No result matches that Examination Number and Oracle Number. Check both and try again. If they are correct, please contact the Civil Service Commission.' };
   }
   await ctx.run('DELETE FROM result_tries WHERE seap = ?', key);
-  if (r.status !== 'Confirmed') return { success: true, released: false, message: 'Your result has not been released yet. Please check again later.', record: { seap_no: r.seap_no, surname_first: r.surname_first, mda: r.mda } };
-  const ph = await ctx.first("SELECT COALESCE(NULLIF(b.photo, ''), v.photo) AS photo FROM verified v LEFT JOIN briefs b ON b.id = v.brief_id WHERE v.brief_id = ?", r.brief_id);
-  const out = {}; ['seap_no', 'surname_first', 'mda', 'oracle_no', 'written', 'oral', 'total', 'remark', 'comment', 'confirmed_at'].forEach(k => { out[k] = r[k]; });
+  const out = omnibusResultOut(r);
+  const ph = await ctx.first("SELECT COALESCE(NULLIF(b.photo, ''), v.photo) AS photo FROM verified v LEFT JOIN briefs b ON b.id = v.brief_id WHERE lower(trim(v.seap_no)) = ?", key);
   out.photo = str(ph && ph.photo);
   return { success: true, released: true, record: out };
 }

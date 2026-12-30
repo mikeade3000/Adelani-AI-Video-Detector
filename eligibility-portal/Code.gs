@@ -1602,22 +1602,50 @@ function handleImportResultEmails(body) {
   if (saved) appendLog([resultLogRow(ctx.s, {}, 'Result emails imported', saved + ' email address(es) from ' + (body.fileName || 'a sheet'))]);
   return jsonOut({ success: true, saved: saved, notFound: notFound, invalid: invalid });
 }
+// Public: an officer's own result from the Omnibus Master (Eligibility/SEAP number + Oracle number).
+const OMNIBUS_OUTCOME = { 'Successful': 'Recommended', 'Not Successful': 'Not Recommended', 'Absent & Not Eligible': 'Absent / Not Eligible', 'Awaiting Results': 'Awaiting Results' };
+function omnibusResultOut(r) {
+  const txt = v => v === null || v === undefined ? '' : String(v);
+  const band = (parseInt(r.gp, 10) || 99) <= 10 ? '06-10' : '12-16';
+  const out = { seap_no: txt(r.s), surname_first: txt(r.n), mda: txt(r.m), oracle_no: txt(r.o), gl: txt(r.gp), promotion_gl: txt(r.gr), present_post: txt(r.pp), promotion_post: txt(r.pr),
+    band: band, month: txt(r.mo), notional: txt(r.nd), status: txt(r.st), outcome: OMNIBUS_OUTCOME[txt(r.st)] || txt(r.st) || 'Not yet classified' };
+  if (['Successful', 'Not Successful', 'Awaiting Results'].indexOf(out.status) > -1) {
+    const parts = band === '06-10' ? [['CBT', r.cbt, 60], ['SPADEV', r.sp, 40]] : [['CBT', r.cbt, 30], ['Written', r.wr, 30], ['SPADEV', r.sp, 20], ['Oral', r.or, 20]];
+    out.scores = parts.map(p => ({ name: p[0], score: typeof p[1] === 'number' ? p[1] : txt(p[1]), max: p[2] }));
+    out.percentage = typeof r.pc === 'number' ? r.pc : txt(r.pc);
+  }
+  if (out.status === 'Not Successful') out.criteria_failed = txt(r.cf);
+  if (out.status === 'Awaiting Results') out.missing = txt(r.ls);
+  return out;
+}
 function handleResultLookup(body) {
-  const seap = String(body.seap_no || '').trim(), email = String(body.email || '').trim().toLowerCase(), key = seap.toLowerCase();
-  if (!seap || !EMAIL_RE.test(email)) return jsonOut({ success: false, message: 'Enter your Examination (Eligibility/SEAP) Number and your email address.' });
+  const seap = String(body.seap_no || '').trim(), oracle = digitsOnly(body.oracle_no), key = seap.toLowerCase();
+  if (!seap || !oracle) return jsonOut({ success: false, message: 'Enter your Examination (Eligibility/SEAP) Number and your Oracle Number.' });
+  const sum = omnibusReadMeta(2);
+  if (!sum || !sum.complete) return jsonOut({ success: false, message: 'Results have not been published yet. Please check again later.' });
   const now = Date.now(), triesTab = mdaTable(RESULT_TRIES_SHEET, ['seap', 'fails', 'window_start']);
-  const tries = triesTab.rows.filter(r => r.seap === key)[0] || { seap: key, fails: '0', window_start: '0' };
+  const tries = triesTab.rows.filter(x => x.seap === key)[0] || { seap: key, fails: '0', window_start: '0' };
   const fresh = now - Number(tries.window_start) > RESULT_LOCK_MS, fails = fresh ? 0 : Number(tries.fails) || 0;
   if (fails >= RESULT_TRIES) return jsonOut({ success: false, message: 'Too many unsuccessful attempts for this Examination Number. Please wait 15 minutes and try again.' });
-  const r = resultRows().rows.filter(x => x.seap_no.trim().toLowerCase() === key)[0];
-  if (!r || !r.email || r.email !== email) {
+  const sh = omnibusSheet(OMNIBUS_SHEET, ['seap', 'data']);
+  let r = null;
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().some(x => {
+    if (String(x[0]).trim().toLowerCase() !== key) return false;
+    try { const o = JSON.parse(String(x[1])); if (digitsOnly(o.o) === oracle) { r = o; return true; } } catch (e) {}
+    return false; });
+  if (!r) {
     tries.fails = String(fails + 1); if (fresh) tries.window_start = String(now); triesTab.put(tries);
-    return jsonOut({ success: false, message: 'No result matches that Examination Number and email address. Check both and try again.' });
+    return jsonOut({ success: false, message: 'No result matches that Examination Number and Oracle Number. Check both and try again. If they are correct, please contact the Civil Service Commission.' });
   }
   triesTab.remove(x => x.seap === key);
-  if (r.status !== 'Confirmed') return jsonOut({ success: true, released: false, message: 'Your result has not been released yet. Please check again later.', record: { seap_no: r.seap_no, surname_first: r.surname_first, mda: r.mda } });
-  const out = {}; ['seap_no', 'surname_first', 'mda', 'oracle_no', 'written', 'oral', 'total', 'remark', 'comment', 'confirmed_at'].forEach(k => { out[k] = r[k]; });
-  out.photo = briefPhoto(r.brief_id) || (mdaVerifiedRows(r.mda).filter(x => String(x.brief_id) === r.brief_id).map(x => String(x.photo || ''))[0] || '');
+  const out = omnibusResultOut(r);
+  const vs = getOrCreateVerifiedSheet(); let photo = '';
+  if (vs.getLastRow() >= 2) {
+    const sc = VERIFIED_COLUMNS.indexOf('seap_no'), ic = VERIFIED_COLUMNS.indexOf('brief_id'), pc = VERIFIED_COLUMNS.indexOf('photo');
+    const v = vs.getRange(2, 1, vs.getLastRow() - 1, VERIFIED_COLUMNS.length).getValues().filter(x => String(x[sc]).trim().toLowerCase() === key)[0];
+    if (v) photo = briefPhoto(String(v[ic])) || String(v[pc] || '');
+  }
+  out.photo = photo;
   return jsonOut({ success: true, released: true, record: out });
 }
 
