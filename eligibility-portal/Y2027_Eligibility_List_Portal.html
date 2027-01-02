@@ -282,6 +282,14 @@
   .omxv-h{margin:0 0 12px;font-family:var(--serif);font-size:24px;color:var(--navy);}
   .omxv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:18px;}
   .omxv-chart canvas{max-height:none;}
+  .omxv-navfind{width:100%;padding:8px 10px;border:1px solid var(--paper-line);border-radius:8px;font:14px var(--sans);margin-bottom:4px;}
+  .omxv-item[hidden]{display:none;}
+  .omxv-table tr[data-omxv-mda]{cursor:pointer;} .omxv-table tr[data-omxv-mda]:hover td{background:#FFF6E0;}
+  .omxv-mdasum td.num{text-align:right;white-space:nowrap;} .omxv-mdasum td:nth-child(2){min-width:240px;} .omxv-mdasum th{white-space:normal;}
+  .omxv-list td:nth-child(2){white-space:nowrap;} .omxv-list td:nth-child(3){min-width:170px;} .omxv-list td:nth-child(6),.omxv-list td:nth-child(7){min-width:150px;} .omxv-mdasum a{color:var(--navy);font-weight:700;}
+  .omxv-listbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;} .omxv-listbar select,.omxv-listbar input{width:auto;margin:0;padding:8px 10px;border:1px solid var(--paper-line);border-radius:8px;font:14px var(--sans);} .omxv-listbar input{min-width:260px;}
+  .omxv-list table{font-size:12.5px;} .omxv-out{color:#fff;border-radius:10px;padding:2px 8px;font-size:11.5px;font-weight:700;white-space:nowrap;}
+  .omxv-top{margin:0;padding-left:22px;} .omxv-top li{padding:6px 0;border-bottom:1px solid #EEF1F5;} .omxv-top span{display:block;color:var(--slate);font-size:12.5px;font-family:var(--mono);} .omxv-flag{color:#A3271F;font-weight:700;font-size:11.5px;} .omxv-top em{float:right;font-style:normal;font-weight:700;color:var(--navy);font-size:16px;}
   .omxv-chart{border:1px solid var(--paper-line);border-radius:10px;padding:12px 16px;margin-bottom:18px;background:#fff;} .omxv-chart h4{margin:0 0 8px;color:var(--navy);font-size:15px;}
   .omxv-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px;}
   .omxv-stat{border:2px solid var(--paper-line);border-radius:10px;padding:12px 14px;} .omxv-stat b{display:block;font-size:28px;color:var(--navy);font-family:var(--serif);} .omxv-stat span{font-size:13px;color:var(--slate);}
@@ -881,6 +889,7 @@
         <div class="omx-open-cards">
           <button class="omx-open" id="omx-open-report" data-omxv-open="report:0"><span class="omx-open-ic">📊</span><b>Report</b><span>The workbook's own Report, section by section, full screen with charts</span></button>
           <button class="omx-open" id="omx-open-award" data-omxv-open="award:0"><span class="omx-open-ic">🏆</span><b>SEAP Excellence Award</b><span>The highest performers, with charts</span></button>
+          <button class="omx-open" id="omx-open-mda" data-omxv-open="mda:0"><span class="omx-open-ic">🏛</span><b>Eligibility list by MDA</b><span>Summary table of every MDA; open any MDA for its charts and full list</span></button>
           <button class="omx-open" id="omx-open-outcomes" data-omxv-open="outcomes:0"><span class="omx-open-ic">📈</span><b>Results overview</b><span>Outcomes by MDA, why officers were not recommended, scores awaited</span></button>
         </div>
       </div>
@@ -3705,6 +3714,7 @@ function omxRender(){
   const ss = document.getElementById('omx-status'), keepS = ss.value; ss.innerHTML = '<option value="">All outcomes</option>' + sts.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(omxLabel(s))}</option>`).join(''); ss.value = keepS;
   // the workbook's own Report and Excellence Award open in the full-screen viewer
   document.getElementById('omx-open-report').disabled = !(m.report && m.report.sections.length);
+  document.getElementById('omx-open-mda').disabled = !OMX.rows.length;
   document.getElementById('omx-open-award').disabled = !(m.award && m.award.sections.length);
   omxRenderTable();
 }
@@ -3874,6 +3884,72 @@ function omxvHistogram(parent, title, band){
     data:bins.slice(0, 20).map(b => rows.filter(r => r.st === st && omxNum(r.pc) >= b && (omxNum(r.pc) < b + 5 || (b === 95 && omxNum(r.pc) >= 100))).length) })) },
     options:{ scales:{ x:{ stacked:true, title:{ display:true, text:'Percentage score' } }, y:{ stacked:true, title:{ display:true, text:'Officers' } } } } }, 360);
 }
+// ----- MDA view: a tabulated summary of the eligibility list by MDA, and a page per MDA -----
+const omxvMdas = () => { const c = {}; OMX.rows.forEach(r => { c[r.m] = (c[r.m] || 0) + 1; }); return Object.keys(c).sort((a, b) => c[b] - c[a] || a.localeCompare(b)); };
+const OMXV_MDA_HEAD = ['S/N', 'MDA', 'Officers', 'GL 06–10', 'GL 12–16', 'January', 'July', 'Recommended', 'Not Recommended', 'Absent / Not Eligible', 'Awaiting Results', 'Recommendation rate', 'Officers with data issues'];
+function omxvMdaCounts(f){ const rs = OMX.rows.filter(f), n = st => rs.filter(r => r.st === st).length;
+  return [rs.length, rs.filter(r => r.band === '06-10').length, rs.filter(r => r.band === '12-16').length, rs.filter(r => r.mo === 'January').length, rs.filter(r => r.mo === 'July').length,
+    n('Successful'), n('Not Successful'), n('Absent & Not Eligible'), n('Awaiting Results'), omxvRate(f) + '%', rs.filter(r => r.fl && r.fl.length).length]; }
+function omxvMdaSummaryRows(){ const mdas = omxvMdas(); return mdas.map((m, i) => [i + 1, m].concat(omxvMdaCounts(r => r.m === m))).concat([['', 'TOTAL'].concat(omxvMdaCounts(() => true))]); }
+const omxvOrd = n => n + (['th','st','nd','rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th');
+// deferred: a chart's own click handler must finish before the chart is replaced
+function omxvGoMda(m){ const i = omxvMdas().indexOf(m); if (i < 0) return; setTimeout(() => { if (OMXV.kind === 'mda') omxvShow(i + 1); else omxvOpen('mda', i + 1); }, 0); }
+const OMXV_LIST_HEAD = ['S/N', 'SEAP No', 'Name', 'Oracle No', 'GL', 'Present post', 'Promotion post', 'List', 'CBT', 'Written', 'SPADEV', 'Oral', '%', 'Outcome', 'Criteria failed / missing', 'Issues'];
+const omxvCell = v => { const n = omxNum(v); return n === null ? String(v == null ? '' : v) : String(Math.round(n * 1000) / 1000); };
+function omxvListRow(r, i){ return [i + 1, r.s, r.n, r.o, r.gp, r.pp, r.pr + (r.gr ? ` (GL ${r.gr})` : ''), r.mo, omxvCell(r.cbt), r.band === '06-10' ? '' : omxvCell(r.wr), omxvCell(r.sp), r.band === '06-10' ? '' : omxvCell(r.or), omxvCell(r.pc), omxLabel(r.st), r.cf || (r.st === 'Successful' ? '' : r.ls) || '', (r.fl || []).join(', ')]; }
+function omxvExportRow(r, i){ return { 'S/N':i+1, 'SEAP NUMBER':r.s, 'FULL NAME (SURNAME FIRST)':r.n, 'CSC FILE NUMBER':r.f, 'ORACLE NUMBER':r.o, 'MDA':r.m, 'PRESENT POST':r.pp, 'GRADE LEVEL (Present)':r.gp, 'PROMOTION POST':r.pr, 'GRADE LEVEL (Promotion)':r.gr,
+  'PROPOSED NOTIONAL DATE':r.nd, 'LIST':r.mo, 'CBT':r.cbt, 'WRITTEN':r.wr, 'SPADEV':r.sp, 'ORAL':r.or, 'AGGREGATE':r.ag, 'PERCENTAGE':r.pc, 'OUTCOME':omxLabel(r.st), 'CRITERIA FAILED':r.cf, 'LIST REASON / REMARKS':r.ls, 'DATA ISSUES':(r.fl || []).join(', ') }; }
+function omxvSheetName(m, used){ let b = m.replace(/[\\/?*[\]:]/g, '').replace(/^Ministry of /, 'Min of ').replace(/^Lagos State /, 'LS ').slice(0, 31), n = b, k = 2; while (used.has(n.toLowerCase())) n = b.slice(0, 28) + ' ' + k++; used.add(n.toLowerCase()); return n; }
+function omxvDownloadSummary(allLists){
+  const wb = XLSX.utils.book_new(), rows = omxvMdaSummaryRows();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([OMXV_MDA_HEAD].concat(rows)), 'Summary by MDA');
+  if (allLists){ const used = new Set(['summary by mda']); omxvMdas().forEach(m => XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(OMX.rows.filter(r => r.m === m).map(omxvExportRow)), omxvSheetName(m, used))); }
+  XLSX.writeFile(wb, allLists ? 'Omnibus_Eligibility_List_by_MDA_All_Lists.xlsx' : 'Omnibus_Eligibility_List_Summary_by_MDA.xlsx');
+}
+function omxvMdaSummary(main){
+  const mdas = omxvMdas();
+  main.insertAdjacentHTML('beforeend', `<p class="hint">The eligibility list (${OMX.rows.length.toLocaleString()} officers in ${mdas.length} MDAs) summarised by MDA. <b>Click any MDA</b>, in the table, the chart or the list on the left, to open its own page with summaries, charts and its full list.</p>
+    <div class="btnbar" style="margin:0 0 14px;"><button class="btn btn-primary" id="omxv-dl-sum">⬇ Download summary (.xlsx)</button><button class="btn btn-ghost" id="omxv-dl-all">⬇ Download summary + every MDA's list (.xlsx, one sheet per MDA)</button></div>`);
+  const d = document.createElement('div'); d.className = 'tablewrap omxv-table omxv-mdasum';
+  d.innerHTML = `<table><thead><tr>${OMXV_MDA_HEAD.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${omxvMdaSummaryRows().map(r => `<tr${r[1] === 'TOTAL' ? ' class="tot"' : ` data-omxv-mda="${escapeHtml(r[1])}" title="Open ${escapeHtml(r[1])}"`}>${r.map((c, j) => `<td${j > 1 ? ' class="num"' : ''}>${j === 1 && r[1] !== 'TOTAL' ? `<a href="#">${escapeHtml(c)}</a>` : escapeHtml(typeof c === 'number' ? c.toLocaleString() : c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  main.appendChild(d);
+  document.getElementById('omxv-dl-sum').onclick = () => omxvDownloadSummary(false);
+  document.getElementById('omxv-dl-all').onclick = () => omxvDownloadSummary(true);
+  const byRate = mdas.slice().sort((a, b) => omxvRate(r => r.m === b) - omxvRate(r => r.m === a));
+  omxvChart(main, 'Recommendation rate by MDA (click a bar to open the MDA)', { type:'bar', data:{ labels:byRate.map(omxvShort), datasets:[{ label:'Recommendation rate %', data:byRate.map(m => omxvRate(r => r.m === m)), backgroundColor:'#1E7145' }] },
+    options:{ indexAxis:'y', scales:{ x:{ min:0, max:100 } }, plugins:{ legend:{ display:false } }, onClick:(e, el) => { if (el.length) omxvGoMda(byRate[el[0].index]); }, onHover:(e, el) => { e.native.target.style.cursor = el.length ? 'pointer' : 'default'; } } }, byRate.length * 24 + 90);
+}
+function omxvMdaPage(main, m){
+  const mdas = omxvMdas(), i = mdas.indexOf(m), f = r => r.m === m, rs = OMX.rows.filter(f), n = st => rs.filter(r => r.st === st).length;
+  main.insertAdjacentHTML('beforeend', `<div class="btnbar omxv-mdanav" style="margin:-4px 0 14px;"><button class="btn btn-ghost" data-omxv-go="0">← All MDAs (summary)</button>${i > 0 ? `<button class="btn btn-ghost" data-omxv-go="${i}">‹ Previous: ${escapeHtml(omxvShort(mdas[i - 1]))}</button>` : ''}${i < mdas.length - 1 ? `<button class="btn btn-ghost" data-omxv-go="${i + 2}">Next: ${escapeHtml(omxvShort(mdas[i + 1]))} ›</button>` : ''}</div>`);
+  omxvStats(main, [[rs.length.toLocaleString(), `Officers (${omxvOrd(i + 1)} largest of ${mdas.length} MDAs)`]].concat(OMX_OUT.map(st => [n(st).toLocaleString(), omxLabel(st), omxColor(omxLabel(st))]), [[omxvRate(f) + '%', `Recommendation rate (service-wide ${omxvRate(() => true)}%)`, '#1E7145']]));
+  const g = omxvRow(main); omxvDoughnut(g, 'Outcomes', f, 340);
+  const gls = OMX_GLS.filter(gl => rs.some(omxvGl(gl)));
+  omxvOutcomeBars(g, 'Outcomes at each present grade level', gls.map(gl => ['GL ' + gl, r => f(r) && omxvGl(gl)(r)]), false, 340);
+  const g2 = omxvRow(main);
+  omxvOutcomeBars(g2, 'January and July lists', [['January', r => f(r) && r.mo === 'January'], ['July', r => f(r) && r.mo === 'July']], true, 240);
+  const dec = rs.filter(r => omxNum(r.pc) !== null && ['Successful','Not Successful'].includes(r.st)), bins = [0,10,20,30,40,50,60,70,80,90];
+  omxvChart(g2, 'Percentage scores (officers with a decision)', { type:'bar', data:{ labels:bins.map(b => `${b}–${b + 10}`), datasets:['Successful','Not Successful'].map(st => ({ label:omxLabel(st), backgroundColor:omxColor(omxLabel(st)),
+    data:bins.map(b => dec.filter(r => r.st === st && omxNum(r.pc) >= b && (omxNum(r.pc) < b + 10 || (b === 90 && omxNum(r.pc) >= 100))).length) })) }, options:{ scales:{ x:{ stacked:true }, y:{ stacked:true, ticks:{ precision:0 } } } } }, 240);
+  main.insertAdjacentHTML('beforeend', '<h4 style="margin:6px 0 6px;">Summary by grade level</h4>');
+  omxvOutcomeTable(main, gls.map(gl => ['GL ' + gl, r => f(r) && omxvGl(gl)(r)]).concat([['GL 06 – 10', r => f(r) && r.band === '06-10'], ['GL 12 – 16', r => f(r) && r.band === '12-16'], ['Total', f]]));
+  const top = band => rs.filter(r => r.st === 'Successful' && r.band === band && omxNum(r.pc) !== null).sort((a, b) => omxNum(b.pc) - omxNum(a.pc) || (omxNum(b.sp) || 0) - (omxNum(a.sp) || 0)).slice(0, 5);
+  const topHtml = (title, band) => { const t = top(band); return `<div class="omxv-chart"><h4>${title}</h4>${t.length ? `<ol class="omxv-top">${t.map(r => `<li><b>${escapeHtml(r.n)}</b>${r.fl && r.fl.length ? ` <small class="omxv-flag" title="Data issue ${r.fl.join(', ')}">⚠ data issue ${r.fl.join(', ')}</small>` : ''} <span>${escapeHtml(r.s)} · GL ${escapeHtml(r.gp)}</span><em>${omxvCell(r.pc)}%</em></li>`).join('')}</ol>` : '<p class="hint">None recommended.</p>'}</div>`; };
+  main.insertAdjacentHTML('beforeend', `<div class="omxv-grid" style="margin-top:14px;">${topHtml('Highest performers — Senior (GL 12–16)', '12-16')}${topHtml('Highest performers — Junior (GL 06–10)', '06-10')}</div>`);
+  // the MDA's eligibility list
+  main.insertAdjacentHTML('beforeend', `<h4 style="margin:10px 0 8px;">Eligibility list — ${escapeHtml(m)}</h4>
+    <div class="omxv-listbar"><select id="omxv-l-st"><option value="">All outcomes</option>${OMX_OUT.map(st => `<option value="${st}">${escapeHtml(omxLabel(st))}</option>`).join('')}</select>
+    <select id="omxv-l-gl"><option value="">All grade levels</option>${gls.map(gl => `<option>${gl}</option>`).join('')}</select>
+    <input type="search" id="omxv-l-q" placeholder="Search SEAP No, name or Oracle No"><span id="omxv-l-n" class="hint" style="margin:0;"></span>
+    <button class="btn btn-primary" id="omxv-l-dl">⬇ Download this MDA's list (.xlsx)</button></div><div class="tablewrap omxv-table omxv-list" id="omxv-l-table"></div>`);
+  const cur = () => { const st = document.getElementById('omxv-l-st').value, gl = document.getElementById('omxv-l-gl').value, q = document.getElementById('omxv-l-q').value.trim().toLowerCase();
+    return rs.filter(r => (!st || r.st === st) && (!gl || String(r.gp).padStart(2, '0') === gl) && (!q || [r.s, r.n, r.o].some(x => String(x || '').toLowerCase().includes(q)))); };
+  const draw = () => { const l = cur(); document.getElementById('omxv-l-n').textContent = `${l.length.toLocaleString()} of ${rs.length.toLocaleString()} officers`;
+    document.getElementById('omxv-l-table').innerHTML = `<table><thead><tr>${OMXV_LIST_HEAD.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${l.map((r, j) => `<tr>${omxvListRow(r, j).map((c, k) => k === 13 ? `<td><span class="omxv-out" style="background:${omxColor(c)}">${escapeHtml(c)}</span></td>` : `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${OMXV_LIST_HEAD.length}">No officers match.</td></tr>`}</tbody></table>`; };
+  ['omxv-l-st', 'omxv-l-gl'].forEach(id => document.getElementById(id).onchange = draw); document.getElementById('omxv-l-q').oninput = draw;
+  document.getElementById('omxv-l-dl').onclick = () => { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(cur().map(omxvExportRow)), omxvSheetName(m, new Set())); XLSX.writeFile(wb, `Omnibus_Eligibility_List_${safeFileName(m)}.xlsx`); };
+  draw();
+}
 const OMXV_VIEWS = {
   grade: () => ({ title:'Outcomes by grade level', items:[
     ['Overview: GL 06–10 and GL 12–16', main => {
@@ -3907,14 +3983,20 @@ const OMXV_VIEWS = {
     ['All outcomes', main => { omxvStats(main, [[OMX.rows.length.toLocaleString(), 'Officers']].concat(OMX_OUT.map(st => [omxvCount(OMX.rows, r => r.st === st).toLocaleString(), omxLabel(st), omxColor(omxLabel(st))])));
       const g = omxvRow(main); omxvDoughnut(g, 'All officers', () => true, 360);
       omxvChart(g, 'Officers by outcome', { type:'bar', data:{ labels:OMX_OUT.map(omxLabel), datasets:[{ data:OMX_OUT.map(st => omxvCount(OMX.rows, r => r.st === st)), backgroundColor:OMX_OUT.map(st => omxColor(omxLabel(st))) }] }, options:{ plugins:{ legend:{ display:false } } } }, 360); }],
-    ['By MDA', main => { const mdas = [...new Set(OMX.rows.map(r => r.m))].sort((a, b) => omxvCount(OMX.rows, r => r.m === b) - omxvCount(OMX.rows, r => r.m === a));
-      omxvOutcomeBars(main, 'Outcomes in each MDA', mdas.map(m => [omxvShort(m), r => r.m === m]), true, mdas.length * 26 + 90); omxvOutcomeTable(main, mdas.map(m => [m, r => r.m === m])); }],
+    ['By MDA', main => { const mdas = omxvMdas();
+      main.insertAdjacentHTML('beforeend', '<p class="hint"><b>Click any MDA</b> (a bar in the chart, or a row in the table) to open its own page with summaries, charts and its full eligibility list.</p>');
+      omxvOutcomeBars(main, 'Outcomes in each MDA (click a bar to open the MDA)', mdas.map(m => [omxvShort(m), r => r.m === m]), true, mdas.length * 26 + 90);
+      const ch = OMXV.charts[OMXV.charts.length - 1]; ch.options.onClick = (e, el) => { if (el.length) omxvGoMda(mdas[el[0].index]); };
+      ch.options.onHover = (e, el) => { e.native.target.style.cursor = el.length ? 'pointer' : 'default'; }; ch.update('none');
+      omxvOutcomeTable(main, mdas.map(m => [m, r => r.m === m]));
+      [...main.querySelectorAll('.omxv-table')].pop().querySelectorAll('tr').forEach((tr, i) => { if (i && mdas[i - 1]){ tr.dataset.omxvMda = mdas[i - 1]; tr.title = 'Open ' + mdas[i - 1]; } }); }],
     ['Why officers were not recommended', main => { const c = {}; OMX.rows.filter(r => r.st === 'Not Successful').forEach(r => { const k = r.cf || 'Not stated'; c[k] = (c[k] || 0) + 1; }); const e = Object.entries(c).sort((a, b) => b[1] - a[1]);
       omxvChart(main, 'Criteria failed (Not Recommended officers)', { type:'bar', data:{ labels:e.map(x => x[0]), datasets:[{ data:e.map(x => x[1]), backgroundColor:'#A3271F' }] }, options:{ indexAxis:'y', plugins:{ legend:{ display:false } } } }, e.length * 30 + 90);
       omxvTable(main, [['Criteria failed', 'Officers']].concat(e.map(x => [x[0], String(x[1])]))); }],
     ['Awaiting results', main => { const c = {}; OMX.rows.filter(r => r.st === 'Awaiting Results').forEach(r => { const k = r.ls || 'Not stated'; c[k] = (c[k] || 0) + 1; }); const e = Object.entries(c).sort((a, b) => b[1] - a[1]);
       omxvChart(main, 'Scores still missing (Awaiting Results officers)', { type:'bar', data:{ labels:e.map(x => x[0]), datasets:[{ data:e.map(x => x[1]), backgroundColor:'#B9892E' }] }, options:{ indexAxis:'y', plugins:{ legend:{ display:false } } } }, e.length * 32 + 90);
       omxvTable(main, [['Missing', 'Officers']].concat(e.map(x => [x[0], String(x[1])]))); }] ] }),
+  mda: () => ({ title:'Eligibility list by MDA', filter:true, items:[['All MDAs — summary table', main => omxvMdaSummary(main)]].concat(omxvMdas().map(m => [`${m} (${omxvCount(OMX.rows, r => r.m === m).toLocaleString()})`, main => omxvMdaPage(main, m)])) }),
   report: () => ({ title:'Report (as in the workbook)', intro:(OMX.meta.report && OMX.meta.report.intro.join(' ')) || '', items:((OMX.meta.report && OMX.meta.report.sections) || []).map(sec => [sec.title, main => omxvReportSection(main, sec)]) }),
   award: () => ({ title:'SEAP Excellence Award (as in the workbook)', intro:(OMX.meta.award && OMX.meta.award.intro.join(' ')) || '', items:((OMX.meta.award && OMX.meta.award.sections) || []).map(sec => [sec.title, main => omxvAwardSection(main, sec)]) }),
 };
@@ -3922,13 +4004,14 @@ function omxvOpen(kind, idx){
   if (!OMX.meta) return;
   const v = OMXV_VIEWS[kind](); OMXV.kind = kind; OMXV.items = v.items; OMXV.intro = v.intro || '';
   document.getElementById('omxv-title').textContent = v.title;
-  document.getElementById('omxv-nav').innerHTML = v.items.map((it, i) => `<button class="omxv-item" data-omxv="${i}">${escapeHtml(it[0])}</button>`).join('') || '<p class="hint">Nothing to show.</p>';
+  document.getElementById('omxv-nav').innerHTML = (v.filter ? '<input type="search" class="omxv-navfind" id="omxv-navfind" placeholder="Find an MDA…">' : '') + (v.items.map((it, i) => `<button class="omxv-item" data-omxv="${i}">${escapeHtml(it[0])}</button>`).join('') || '<p class="hint">Nothing to show.</p>');
+  if (v.filter) document.getElementById('omxv-navfind').oninput = e => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('#omxv-nav .omxv-item').forEach((b, i) => { b.hidden = i > 0 && q && !b.textContent.toLowerCase().includes(q); }); };
   document.getElementById('omx-viewer').hidden = false; document.body.style.overflow = 'hidden';
   omxvShow(Math.min(idx || 0, Math.max(0, v.items.length - 1)));
 }
 function omxvShow(i){
   omxvDestroy(); OMXV.idx = i;
-  document.querySelectorAll('#omxv-nav .omxv-item').forEach((b, j) => b.classList.toggle('active', j === i));
+  document.querySelectorAll('#omxv-nav .omxv-item').forEach((b, j) => { b.classList.toggle('active', j === i); if (j === i) b.scrollIntoView({ block:'nearest' }); });
   const main = document.getElementById('omxv-main'); main.innerHTML = ''; main.scrollTop = 0;
   const it = OMXV.items[i]; if (!it) return;
   main.insertAdjacentHTML('beforeend', `<h3 class="omxv-h">${escapeHtml(it[0])}</h3>${OMXV.intro && i === 0 ? `<p class="hint">${escapeHtml(OMXV.intro)}</p>` : ''}`);
@@ -3938,8 +4021,12 @@ function omxvClose(){ omxvDestroy(); document.getElementById('omx-viewer').hidde
 document.getElementById('omxv-close').addEventListener('click', omxvClose);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('omx-viewer').hidden) omxvClose(); });
 document.getElementById('omxv-nav').addEventListener('click', e => { const b = e.target.closest('[data-omxv]'); if (b) omxvShow(+b.dataset.omxv); });
+document.getElementById('omxv-main').addEventListener('click', e => {
+  const r = e.target.closest('[data-omxv-mda]'); if (r){ e.preventDefault(); omxvGoMda(r.dataset.omxvMda); return; }
+  const g = e.target.closest('[data-omxv-go]'); if (g) omxvShow(+g.dataset.omxvGo); });
 document.getElementById('omxv-print').addEventListener('click', () => {
   const main = document.getElementById('omxv-main').cloneNode(true), live = document.querySelectorAll('#omxv-main canvas');
+  main.querySelectorAll('.omxv-mdanav, .omxv-listbar, .btnbar').forEach(x => x.remove());
   main.querySelectorAll('canvas').forEach((c, i) => { const img = document.createElement('img'); img.src = live[i].toDataURL('image/png'); img.style.cssText = 'max-width:100%;'; c.replaceWith(img); });
   const w = window.open('', '_blank'); if (!w) return;
   const css = [...document.querySelectorAll('style')].map(x => x.textContent).join('\n');

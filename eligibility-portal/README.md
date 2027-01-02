@@ -229,6 +229,12 @@ Checks that pass are listed in green.
 * **SEAP Excellence Award:** the overall winners as medals, and each MDA's highest Senior and Junior performers charted.
 * **By grade level** (click the heading): overview, each grade level from GL 06 to GL 16, recommendation rates and score distributions.
 * **January and July** (click the heading): overview, January, July, and both months by MDA.
+* **Eligibility list by MDA:** a summary table of every MDA with totals (officers, GL 06–10 / 12–16, January / July, each outcome, recommendation rate, officers with data issues). Download it as Excel, either the summary alone or with one sheet per MDA. Use **Find an MDA…** to search the list on the left. **Click any MDA**, in this table, in the "By MDA" chart or table of the Results overview, or in the list on the left, to open its own page:
+  * summary tiles and its rank by size;
+  * charts of outcomes, grade levels, January/July and scores;
+  * a grade-level table and the highest Senior and Junior performers (flagged officers are marked ⚠);
+  * its full eligibility list, with outcome / grade-level filters, search and an Excel download;
+  * Previous / Next MDA buttons.
 * **Results overview**, also opened from the summary tiles: all outcomes, outcomes by MDA, why officers were not recommended, and the scores still awaited.
 
 **What the tab shows**
